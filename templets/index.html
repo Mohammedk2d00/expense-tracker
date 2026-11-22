@@ -1,0 +1,7 @@
+<h1>My Expenses</h1>
+<ul>
+  {% for expense in expenses %}
+    <li>{{ expense.title }}: ${{ expense.price }}:  {{expense.category}} </li>
+  {% endfor %}
+</ul>
+<p>Total spent: {{ expenses|sum(attribute="price") }} Expenses</p>
