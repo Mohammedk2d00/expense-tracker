@@ -5,3 +5,10 @@
   {% endfor %}
 </ul>
 <p>Total spent: {{ expenses|sum(attribute="price") }} Expenses</p>
+
+<form method="post" action="/expenses/add">
+    <input type="text" name="title" placeholder="Title" required>
+    <input type="number" name="price" step="0.01"  placeholder="Price" required>
+    <input type="text" name="category" placeholder="Category" required>
+    <button>Add</button>
+</form>
