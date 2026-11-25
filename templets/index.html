@@ -8,7 +8,7 @@
         {{expense.category}}:
         {{expense.spent_on}}
     <form method="post" action="/expenses/{{expense.id}}/delete" style="display: inline">
-      <button>Delete</button>
+      <button>Delete</button> <a href="/expenses/{{expense.id}}/edit">Edit</a>
       </form>
        </li>
   {% endfor %}

@@ -62,4 +62,19 @@ def delete_expenses(expense_id: int):
     conn.close()
     return RedirectResponse("/expenses", status_code=303)
 
+@app.get("/expenses/{expense_id}/edit")
+def edit_page(request: Request, expense_id: int):
+    conn = sqlite3.connect("tracker.db")
+    conn.row_factory = sqlite3.Row
+    row = conn.execute("SELECT * FROM expenses WHERE id = ?", (expense_id, )).fetchone()
+    conn.close()
+    return templets.TemplateResponse(request, "edit.html", {"expense": row})
+
+@app.post("/expenses/{expense_id}/edit")
+def save_edited_expense( expense_id:int, title:str = Form(), price:float = Form(), category:str = Form(), spent_on:str = Form()):
+    conn = sqlite3.connect("tracker.db")
+    conn.execute("UPDATE expenses SET title = ?, price = ?, category = ?, spent_on = ? WHERE id = ?", (title, price, category, spent_on, expense_id))
+    conn.commit()
+    conn.close()
+    return RedirectResponse("/expenses", status_code=303)
 

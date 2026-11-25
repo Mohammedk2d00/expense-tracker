@@ -156,6 +156,8 @@ books = [book, book2]                    # list
 books.append(book3)                      # add to end
 row = ("Dune", 412)                      # tuple; row[0] = "Dune"
 (5.0,)                                   # 1-item tuple needs the comma
+(5)                                      # NOT a tuple, just 5 in brackets
+                                         #   execute("... id = ?", (book_id,))  ← comma!
 
 for b in books:                          # loop
     if b["pages"] > 400:                 # condition
@@ -165,13 +167,45 @@ func()      # ( ) calls a function
 result[0]   # [ ] picks an item
 ```
 
+## Routes with an id (path parameters)
+
+```python
+# {book_id} in the path captures whatever is there; the function parameter has the SAME name
+@app.post("/books/{book_id}/delete")
+def delete_book(book_id: int):          # int: "/books/abc/delete" is rejected with 422
+    ...
+
+@app.get("/books/{book_id}/edit")       # same address, different method = different route
+def edit_page(request: Request, book_id: int):
+    ...                                 # SELECT ... WHERE id = ?  +  fetchone()
+```
+
+- Python side: `{book_id}` (single braces, the parameter's name) = "capture the value here".
+- HTML side: `{{ book.id }}` (Jinja) = "print this row's id into the URL".
+- A function can take a path parameter AND `Form()` parameters at the same time.
+
+```html
+<!-- changes data → POST form (crawlers/previews follow GET links on their own) -->
+<form method="post" action="/books/{{ book.id }}/delete" style="display:inline">
+  <button>Delete</button>
+</form>
+
+<!-- only opens a page, changes nothing → a plain link (GET) is fine -->
+<a href="/books/{{ book.id }}/edit">Edit</a>
+
+<!-- pre-filled input: value = already typed in the box (placeholder = grey hint only) -->
+<input name="title" value="{{ book.title }}" required>
+```
+
 ## Reading errors
 
 - Browser says `500 Internal Server Error` = Python crashed. Look at the terminal.
 - Read the **last line** of the red text first.
-- `405 Method Not Allowed` = right address, wrong method.
-- `404 Not Found` = no route for that address.
-- `422` = a form field is missing or the wrong type.
+- `404 Not Found` = no route for that address at all, with any method. (No shop at this address.)
+- `405 Method Not Allowed` = the address exists, but not for this method. (Shop exists, doesn't do that.)
+- `422` = a form field or path value is missing or the wrong type.
+- `'builtin_function_or_method' object has no attribute ...` = you forgot `( )` when calling something.
+- `no such column: X` / `no such table: X` = typo in SQL, or wrong database file.
 
 ---
 
