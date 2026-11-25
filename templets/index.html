@@ -1,7 +1,16 @@
 <h1>My Expenses</h1>
 <ul>
   {% for expense in expenses %}
-    <li>{{ expense.title }}: ${{ expense.price }}:  {{expense.category}}: {{expense.spent_on}}: </li>
+    <li>{{ expense.title }}: 
+    
+       ${{ expense.price }}: 
+   
+        {{expense.category}}:
+        {{expense.spent_on}}
+    <form method="post" action="/expenses/{{expense.id}}/delete" style="display: inline">
+      <button>Delete</button>
+      </form>
+       </li>
   {% endfor %}
 </ul>
 <p>Total spent: ${{ expenses|sum(attribute="price") }} </p>

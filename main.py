@@ -54,4 +54,12 @@ def add_expense(title:str = Form(), price:float = Form(), category:str = Form(),
     conn.close()
     return RedirectResponse("/expenses", status_code=303)
 
+@app.post("/expenses/{expense_id}/delete")
+def delete_expenses(expense_id: int):
+    conn = sqlite3.connect("tracker.db")
+    conn.execute("DELETE FROM expenses WHERE id = ?",(expense_id, ))
+    conn.commit()
+    conn.close()
+    return RedirectResponse("/expenses", status_code=303)
+
 
