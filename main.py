@@ -34,23 +34,24 @@ templets = Jinja2Templates(directory="templets")
 # it tells the app to fill the index.html with data from expenses and send back the html and this happen when the broweser send a GET request
 @app.get("/expenses", response_class=HTMLResponse)
 def home(request: Request):
-    return templets.TemplateResponse(request, "index.html", {"expenses": expenses})
+    conn = sqlite3.connect("tracker.db")
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute("SELECT * FROM expenses ORDER BY spent_on DESC").fetchall()
+    conn.close()
+    return templets.TemplateResponse(request, "index.html", {"expenses": rows})
 
 #return a fixed html page about the idea of the app
 @app.get("/about", response_class=HTMLResponse)
 def about():
     return  "<h1>About</h1><p>This app tracks my spending.</p>"
 
-# this function takes an input form the user and add it into the expenses list.
+# this function takes an input form the user and add it into the Database.
 @app.post("/expenses/add")
-def add_expense(title:str = Form(), price:float = Form(), category:str = Form()):
-    expenses.append({"title": title, "price": price, "category":  category})
+def add_expense(title:str = Form(), price:float = Form(), category:str = Form(), spent_on:str = Form()):
+    conn = sqlite3.connect("tracker.db")
+    conn.execute("INSERT INTO expenses (title, price, category, spent_on) VALUES (?, ?, ?, ?)", (title, price, category, spent_on))
+    conn.commit()
+    conn.close()
     return RedirectResponse("/expenses", status_code=303)
 
-# a list for test, erased after every restart
-expenses = [
-   {"title": "Gym membership", "price": 50, "category": "Health"},
-    {"title": "Buying GTA VI", "price": 135, "category": "Personal"},
-    {"title": "Food for a month", "price": 150, "category": "Food"},
-   
-]
+
