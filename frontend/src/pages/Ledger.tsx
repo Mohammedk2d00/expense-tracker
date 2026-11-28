@@ -1,0 +1,121 @@
+import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { api, entryApi, type Entry, type Filters } from '../api.ts'
+import EntryForm from '../components/EntryForm.tsx'
+import TransactionList from '../components/TransactionList.tsx'
+import { Icon, Loading, Modal, Money } from '../components/ui.tsx'
+import { useLoad } from '../useLoad.ts'
+
+const FILTER_KEYS = ['category', 'from', 'to', 'q'] as const
+
+// The Expenses page and the Income page: the same list, filters and add/edit dialog.
+// Income has no categories, so the category pills and field are left out for it.
+export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
+  const isExpense = kind === 'expense'
+  const label = isExpense ? 'expense' : 'income'
+  const source = entryApi[kind]
+
+  // filters live in the URL (?category=1&q=pizza), so a filtered view survives a refresh or a bookmark
+  const [params, setParams] = useSearchParams()
+  const filters: Filters = Object.fromEntries(FILTER_KEYS.map((k) => [k, params.get(k) ?? '']))
+  const entries = useLoad(() => source.list(filters), [kind, params.toString()])
+  const categories = useLoad(api.listCategories)
+  const [editing, setEditing] = useState<Entry | 'new' | null>(null)
+  const [error, setError] = useState<string>()
+
+  function setFilter(key: (typeof FILTER_KEYS)[number], value: string) {
+    const next = new URLSearchParams(params)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace: true })
+  }
+
+  async function remove(e: Entry) {
+    if (!confirm(`Delete "${e.title}"?`)) return
+    setError(undefined)
+    try {
+      await source.remove(e.id)
+      entries.reload()
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+
+  const rows = entries.data ?? []
+  const total = rows.reduce((sum, e) => sum + e.amount, 0)
+  const noCategories = isExpense && categories.data?.length === 0
+
+  return (
+    <div className="stack">
+      <div className="page-head">
+        <div>
+          <p className="muted small" style={{ margin: 0 }}>
+            {params.size ? 'Filtered total' : 'All time'} · {rows.length} {rows.length === 1 ? 'entry' : 'entries'}
+          </p>
+          <h1>{isExpense ? 'Expenses' : 'Income'} <Money value={total} className={isExpense ? 'muted' : 'positive'} /></h1>
+        </div>
+        <button className="btn btn-primary" onClick={() => setEditing('new')} disabled={noCategories}>
+          <Icon name="plus" /> Add {label}
+        </button>
+      </div>
+
+      {noCategories && (
+        <p className="card">Expenses need a category. <Link to="/categories" className="positive">Add one first</Link>.</p>
+      )}
+
+      <section className="card stack">
+        {isExpense && (
+          <div className="pills" role="group" aria-label="Filter by category">
+            <button className={`pill ${!filters.category ? 'active' : ''}`} onClick={() => setFilter('category', '')}>All</button>
+            {categories.data?.map((c) => (
+              <button key={c.id} className={`pill ${filters.category === String(c.id) ? 'active' : ''}`}
+                      onClick={() => setFilter('category', String(c.id))}>
+                {c.name}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="filters">
+          <label className="search">
+            <Icon name="search" size={16} />
+            <input className="input" type="search" placeholder="Search title" aria-label="Search title"
+                   value={filters.q} onChange={(e) => setFilter('q', e.target.value)} />
+          </label>
+          <input className="input" type="date" aria-label="From date" value={filters.from}
+                 onChange={(e) => setFilter('from', e.target.value)} />
+          <span className="muted">to</span>
+          <input className="input" type="date" aria-label="To date" value={filters.to}
+                 onChange={(e) => setFilter('to', e.target.value)} />
+          {params.size > 0 && <button className="btn" onClick={() => setParams({}, { replace: true })}>Clear</button>}
+        </div>
+
+        {(entries.error ?? error) && <p role="alert" className="error">{entries.error ?? error}</p>}
+        {entries.data === undefined && !entries.error ? (
+          <Loading />
+        ) : (
+          <TransactionList
+            entries={rows}
+            onEdit={setEditing}
+            onDelete={remove}
+            empty={params.size ? 'Nothing matches these filters.' : `No ${label} yet.`}
+          />
+        )}
+      </section>
+
+      <Modal open={editing !== null} title={editing === 'new' ? `Add ${label}` : `Edit ${label}`} onClose={() => setEditing(null)}>
+        <EntryForm
+          key={editing === 'new' ? 'new' : editing?.id}
+          categories={isExpense ? categories.data ?? [] : undefined}
+          initial={editing === 'new' || editing === null ? undefined : editing}
+          submitLabel={editing === 'new' ? `Add ${label}` : 'Save changes'}
+          onSubmit={async (input) => {
+            if (editing === 'new') await source.create(input)
+            else if (editing) await source.update(editing.id, input)
+            setEditing(null)
+            entries.reload()
+          }}
+        />
+      </Modal>
+    </div>
+  )
+}

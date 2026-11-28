@@ -74,6 +74,16 @@ MIGRATIONS = [
     category_id INTEGER NOT NULL UNIQUE REFERENCES categories(id) ON DELETE CASCADE,
     monthly_limit REAL NOT NULL)
     """,
+    # 11-12: money coming in (salary, side jobs). Kept apart from expenses so their rules, categories
+    # and budgets stay unchanged.
+    """
+    CREATE TABLE incomes(
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    amount REAL NOT NULL,
+    received_on TEXT NOT NULL)
+    """,
+    "CREATE INDEX idx_incomes_received_on ON incomes(received_on)",
 ]
 
 # in a function so tests can run the migrations again on a fresh test database.
@@ -113,6 +123,7 @@ class ExpenseOut(BaseModel):
 
 
 class CategoryTotal(BaseModel):
+    category_id: int
     name: str
     n: int
     total: float
@@ -123,8 +134,24 @@ class MonthlyReport(BaseModel):
     month: str
     prev_month: str
     next_month: str
-    total: float
+    total: float           # spent this month
+    prev_total: float      # spent the month before, for "vs last month"
+    income: float
+    saved: float           # income - total; negative means more went out than came in
     categories: list[CategoryTotal]
+
+
+class IncomeIn(BaseModel):
+    title: str = Field(max_length=100, pattern=r"\S")
+    amount: float = Field(gt=0, allow_inf_nan=False)
+    received_on: date
+
+
+class IncomeOut(BaseModel):
+    id: int
+    title: str
+    amount: float
+    received_on: date
 
 
 class CategoryIn(BaseModel):
@@ -199,17 +226,24 @@ def monthly_report(month):
     # every category that has spending this month or a budget; a date range (not LIKE '2026-11%')
     # so SQLite can use the index on spent_on
     rows = conn.execute("""
-        SELECT c.name, COALESCE(s.n, 0) AS n, COALESCE(s.total, 0) AS total, b.monthly_limit
+        SELECT c.id AS category_id, c.name, COALESCE(s.n, 0) AS n, COALESCE(s.total, 0) AS total, b.monthly_limit
         FROM categories c
         LEFT JOIN (SELECT category_id, COUNT(*) AS n, ROUND(SUM(price), 2) AS total FROM expenses
                    WHERE spent_on >= ? AND spent_on < ? GROUP BY category_id) s ON s.category_id = c.id
         LEFT JOIN budgets b ON b.category_id = c.id
         WHERE s.total IS NOT NULL OR b.monthly_limit IS NOT NULL
         ORDER BY total DESC, c.name""", (f"{month}-01", f"{next_month}-01")).fetchall()
+    prev_month = shift_month(month, -1)
+    prev_total = conn.execute("SELECT COALESCE(SUM(price), 0) FROM expenses WHERE spent_on >= ? AND spent_on < ?",
+                              (f"{prev_month}-01", f"{month}-01")).fetchone()[0]
+    income = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM incomes WHERE received_on >= ? AND received_on < ?",
+                          (f"{month}-01", f"{next_month}-01")).fetchone()[0]
     conn.close()
     categories = [dict(r) for r in rows]
-    return {"month": month, "prev_month": shift_month(month, -1), "next_month": next_month,
-            "total": round(sum(c["total"] for c in categories), 2), "categories": categories}
+    total = round(sum(c["total"] for c in categories), 2)
+    return {"month": month, "prev_month": prev_month, "next_month": next_month,
+            "total": total, "prev_total": round(prev_total, 2), "income": round(income, 2),
+            "saved": round(income - total, 2), "categories": categories}
 
 
 # ---------- JSON API: everything the React app (frontend/) uses; listed at /docs ----------
@@ -323,6 +357,79 @@ def api_set_budget(category_id: int, budget: BudgetIn):
                          (category_id, budget.monthly_limit))
         conn.commit()
         return dict(conn.execute(BUDGETS_SQL + " WHERE c.id = ?", (category_id,)).fetchone())
+
+
+# ---------- income ----------
+
+def income_filters(from_: Annotated[str, Query(alias="from")] = "", to: str = "", q: str = ""):
+    return {"from": from_, "to": to, "q": q}
+
+
+def query_incomes(conn, filters, income_id=None):
+    # same pattern as query_expenses: fixed condition text, user values only through ? placeholders
+    where, params = [], []
+    if income_id is not None:
+        where.append("id = ?"); params.append(income_id)
+    if filters.get("from"):
+        where.append("received_on >= ?"); params.append(filters["from"])
+    if filters.get("to"):
+        where.append("received_on <= ?"); params.append(filters["to"])
+    if filters.get("q"):
+        where.append("title LIKE ?"); params.append(f"%{filters['q']}%")
+    sql = "SELECT * FROM incomes"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY received_on DESC, id DESC"
+    return [dict(r) for r in conn.execute(sql, params)]
+
+
+def get_income_or_404(conn, income_id):
+    rows = query_incomes(conn, {}, income_id)
+    if not rows:
+        raise HTTPException(status_code=404, detail="Income not found")
+    return rows[0]
+
+
+@app.get("/api/incomes", response_model=list[IncomeOut])
+def api_list_incomes(filters: Annotated[dict, Depends(income_filters)]):
+    with closing(get_conn()) as conn:
+        return query_incomes(conn, filters)
+
+
+@app.get("/api/incomes/{income_id}", response_model=IncomeOut)
+def api_get_income(income_id: int):
+    with closing(get_conn()) as conn:
+        return get_income_or_404(conn, income_id)
+
+
+@app.post("/api/incomes", response_model=IncomeOut, status_code=201)
+def api_create_income(income: IncomeIn):
+    with closing(get_conn()) as conn:
+        cursor = conn.execute("INSERT INTO incomes (title, amount, received_on) VALUES (?, ?, ?)",
+                              (income.title, income.amount, income.received_on.isoformat()))
+        conn.commit()
+        return get_income_or_404(conn, cursor.lastrowid)
+
+
+@app.put("/api/incomes/{income_id}", response_model=IncomeOut)
+def api_update_income(income_id: int, income: IncomeIn):
+    with closing(get_conn()) as conn:
+        cursor = conn.execute("UPDATE incomes SET title = ?, amount = ?, received_on = ? WHERE id = ?",
+                              (income.title, income.amount, income.received_on.isoformat(), income_id))
+        conn.commit()
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Income not found")
+        return get_income_or_404(conn, income_id)
+
+
+@app.delete("/api/incomes/{income_id}", status_code=204)
+def api_delete_income(income_id: int):
+    with closing(get_conn()) as conn:
+        cursor = conn.execute("DELETE FROM incomes WHERE id = ?", (income_id,))
+        conn.commit()
+    if cursor.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Income not found")
+    return Response(status_code=204)
 
 
 # ---------- React app: the built files from frontend/dist (run "npm run build" in frontend/) ----------

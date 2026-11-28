@@ -10,7 +10,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@picocss/pico": "^2.1.1",
     "chart.js": "^4.6.2",
     "react": "^19.3.1",
     "react-chartjs-2": "^5.3.1",

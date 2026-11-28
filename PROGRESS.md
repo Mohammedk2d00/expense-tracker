@@ -13,6 +13,7 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F5 | Budgets | Done, committed 2026-11-28 |
 | F6 | JSON API and charts | Done, committed 2026-11-28 |
 | F7 | React frontend (replaces Jinja pages + styling) | Done, committed 2026-11-28 |
+| F7b | Income + dashboard redesign (dark, lime accent) | Done, committed 2026-11-28 |
 | F8 | Deployment | Not started |
 
 ## Next step
@@ -50,3 +51,9 @@ and keep `tracker.db` across restarts. Update the Notion PRD for the React chang
   Added `/api/categories` and `/api/budgets`; removed all HTML routes and `templets/`; tests rewritten against the API
   (27). `frontend/`: Vite + React 19 + React Router + react-chartjs-2. Checked end to end in headless Chromium
   (add/edit/delete, filters in URL survive refresh, errors shown, over-budget flag, charts, phone width).
+- **2026-11-28 (Linux):** owner found the Pico UI weak and shared 5 dashboard samples (`<ui-samples-folder>`).
+  Chose dark + lime accent, own CSS (no framework), and an income side stored in a separate `incomes` table
+  (migrations 11-12, `/api/incomes` CRUD, report gains `income`, `saved`, `prev_total`, `category_id`; 31 tests).
+  New frontend: Dashboard (saved/income/spent/budget-left cards, donut, income-vs-spending bars, budget bars,
+  recent transactions), Ledger page for Expenses and Income with add/edit modal and category pills, budget cards,
+  category chips, bottom tab bar on phones. Old Reports page folded into the Dashboard (`/reports` redirects to `/`).

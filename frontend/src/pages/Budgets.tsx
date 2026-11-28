@@ -1,62 +1,76 @@
 import { useState, type FormEvent } from 'react'
-import { api, type Budget } from '../api.ts'
+import { api, categoryColor, money, monthLabel, type Budget, type CategoryTotal } from '../api.ts'
+import { Loading, Money, Progress } from '../components/ui.tsx'
 import { useLoad } from '../useLoad.ts'
 
 export default function Budgets() {
   const budgets = useLoad(api.listBudgets)
+  const report = useLoad(() => api.monthlyReport()) // this month's spending per category
+
+  const error = budgets.error ?? report.error
+  if (error) return <p role="alert" className="error">{error}</p>
+  if (!budgets.data || !report.data) return <Loading />
+  const spentBy = new Map(report.data.categories.map((c) => [c.category_id, c]))
 
   return (
-    <>
-      <h1>Monthly budgets</h1>
-      <p>Leave a limit blank to remove that category's budget.</p>
-      {budgets.error && <p role="alert" className="error">{budgets.error}</p>}
-      {budgets.data?.length === 0 && <p>No categories yet. Add one on the Categories page.</p>}
-      {!!budgets.data?.length && (
-        <table>
-          <thead>
-            <tr><th>Category</th><th>Monthly limit</th></tr>
-          </thead>
-          <tbody>
-            {budgets.data.map((b) => <BudgetRow key={b.category_id} budget={b} />)}
-          </tbody>
-        </table>
-      )}
-    </>
+    <div className="stack">
+      <div className="page-head">
+        <div>
+          <p className="muted small" style={{ margin: 0 }}>{monthLabel(report.data.month)}</p>
+          <h1>Budgets</h1>
+        </div>
+      </div>
+      {budgets.data.length === 0 && <p className="card">No categories yet. Add one on the Categories page.</p>}
+      <div className="grid cards">
+        {budgets.data.map((b) => (
+          <BudgetCard key={b.category_id} budget={b} spent={spentBy.get(b.category_id)} onSaved={report.reload} />
+        ))}
+      </div>
+    </div>
   )
 }
 
-// each row keeps its own input and save state, so editing one row never disturbs another
-function BudgetRow({ budget }: { budget: Budget }) {
+// each card keeps its own input and save state, so editing one never disturbs another
+function BudgetCard({ budget, spent, onSaved }: { budget: Budget; spent?: CategoryTotal; onSaved: () => void }) {
   const [limit, setLimit] = useState(budget.monthly_limit?.toString() ?? '')
+  const [saved, setSaved] = useState(budget.monthly_limit)
   const [status, setStatus] = useState<string>()
-  const [error, setError] = useState<string>()
+  const total = spent?.total ?? 0
 
   async function save(e: FormEvent) {
     e.preventDefault()
     setStatus(undefined)
-    setError(undefined)
     try {
-      await api.setBudget(budget.category_id, limit === '' ? null : Number(limit))
-      setStatus('Saved')
+      const result = await api.setBudget(budget.category_id, limit === '' ? null : Number(limit))
+      setSaved(result.monthly_limit)
+      setStatus(result.monthly_limit === null ? 'Budget removed' : 'Saved')
+      onSaved()
     } catch (err) {
-      setError((err as Error).message)
+      setStatus((err as Error).message)
     }
   }
 
   return (
-    <tr>
-      <td>{budget.name}</td>
-      <td>
-        <form onSubmit={save}>
-          <fieldset role="group">
-            <input aria-label={`Monthly limit for ${budget.name}`} type="number" step="0.01" min="0.01"
-                   placeholder="No budget" value={limit} onChange={(e) => setLimit(e.target.value)} />
-            <button>Save</button>
-          </fieldset>
-          {status && <small>{status}</small>}
-          {error && <small role="alert" className="error">{error}</small>}
-        </form>
-      </td>
-    </tr>
+    <section className="card stack">
+      <div className="spread">
+        <h2 className="row"><span className="dot" style={{ background: categoryColor(budget.category_id) }} />{budget.name}</h2>
+        {saved !== null && total > saved && <span className="chip bad">Over budget</span>}
+      </div>
+      <div>
+        <div className="stat-value" style={{ marginTop: 0 }}><Money value={total} /></div>
+        <span className="muted small">
+          {saved === null ? 'spent this month · no budget' : (
+            total > saved ? `${money(total - saved)} over ${money(saved)}` : `${money(saved - total)} left of ${money(saved)}`
+          )}
+        </span>
+      </div>
+      {saved !== null && <Progress spent={total} limit={saved} />}
+      <form className="row" onSubmit={save}>
+        <input className="input" type="number" step="0.01" min="0.01" placeholder="Monthly limit"
+               aria-label={`Monthly limit for ${budget.name}`} value={limit} onChange={(e) => setLimit(e.target.value)} />
+        <button className="btn">Save</button>
+      </form>
+      {status && <span role="status" className="muted small">{status}</span>}
+    </section>
   )
 }

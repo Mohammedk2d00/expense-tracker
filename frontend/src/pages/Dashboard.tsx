@@ -1,0 +1,197 @@
+import { Bar, Doughnut } from 'react-chartjs-2'
+import { Link, useSearchParams } from 'react-router-dom'
+import {
+  api, categoryColor, fromExpense, fromIncome, money, monthLabel, monthRange, shiftMonth, type MonthlyReport,
+} from '../api.ts'
+import '../charts.ts'
+import TransactionList from '../components/TransactionList.tsx'
+import { Loading, Money, MonthSwitch, Progress } from '../components/ui.tsx'
+import { useLoad } from '../useLoad.ts'
+
+const pct = (n: number) => `${Math.abs(n).toFixed(0)}%`
+
+export default function Dashboard() {
+  const month = useSearchParams()[0].get('month') ?? undefined // no month: the server picks this month
+  const report = useLoad(() => api.monthlyReport(month), [month])
+
+  if (report.error) return <p role="alert" className="error">{report.error}</p>
+  if (!report.data) return <Loading />
+  return <MonthView r={report.data} />
+}
+
+function MonthView({ r }: { r: MonthlyReport }) {
+  const change = r.prev_total > 0 ? ((r.total - r.prev_total) / r.prev_total) * 100 : null
+  const rate = r.income > 0 ? (r.saved / r.income) * 100 : null
+  const budgeted = r.categories.filter((c) => c.monthly_limit !== null)
+  const budgetTotal = budgeted.reduce((s, c) => s + c.monthly_limit!, 0)
+  const budgetLeft = budgetTotal - budgeted.reduce((s, c) => s + c.total, 0)
+
+  return (
+    <div className="stack">
+      <div className="page-head">
+        <div>
+          <p className="muted small" style={{ margin: 0 }}>Overview</p>
+          <h1>{monthLabel(r.month)}</h1>
+        </div>
+        <MonthSwitch month={r.month} prev={r.prev_month} next={r.next_month} to="/" />
+      </div>
+
+      <div className="grid stats">
+        <div className="card accent">
+          <div className="spread">
+            <span className="stat-label muted">Saved</span>
+            {rate !== null && <span className="chip" title="Share of income saved">{rate.toFixed(0)}%</span>}
+          </div>
+          <div className="stat-value"><Money value={r.saved} /></div>
+        </div>
+        <div className="card">
+          <span className="stat-label">Income</span>
+          <div className="stat-value"><Money value={r.income} /></div>
+        </div>
+        <div className="card">
+          <div className="spread">
+            <span className="stat-label">Spent</span>
+            {change !== null && (
+              <span className={`chip ${change > 0 ? 'bad' : 'good'}`} title="Compared with last month">
+                {change > 0 ? '▲' : '▼'} {pct(change)}
+              </span>
+            )}
+          </div>
+          <div className="stat-value"><Money value={r.total} /></div>
+        </div>
+        <div className="card">
+          <span className="stat-label">Budget left</span>
+          {budgeted.length ? (
+            <>
+              <div className={`stat-value ${budgetLeft < 0 ? 'negative' : ''}`}><Money value={budgetLeft} /></div>
+              <span className="muted small">of {money(budgetTotal)}</span>
+            </>
+          ) : (
+            <div className="stat-value small"><Link to="/budgets">Set budgets</Link></div>
+          )}
+        </div>
+      </div>
+
+      <div className="grid dash">
+        <section className="card span-5">
+          <div className="card-head"><h2>Spending by category</h2></div>
+          <SpendingDonut r={r} />
+        </section>
+        <section className="card span-7">
+          <div className="card-head">
+            <h2>Income vs spending</h2>
+            <span className="muted small">Last 6 months</span>
+          </div>
+          <SixMonths month={r.month} />
+        </section>
+        <section className="card span-5">
+          <div className="card-head">
+            <h2>Budgets</h2>
+            <Link to="/budgets" className="muted small">Manage</Link>
+          </div>
+          {budgeted.length === 0 ? (
+            <p className="empty">No budgets yet. <Link to="/budgets">Set one</Link></p>
+          ) : (
+            <div className="stack">
+              {budgeted.map((c) => (
+                <div key={c.category_id}>
+                  <div className="spread small" style={{ marginBottom: 6 }}>
+                    <span className="row"><span className="dot" style={{ background: categoryColor(c.category_id) }} />{c.name}</span>
+                    <span className="muted">
+                      <span className={c.total > c.monthly_limit! ? 'negative' : ''}>{money(c.total)}</span> / {money(c.monthly_limit!)}
+                    </span>
+                  </div>
+                  <Progress spent={c.total} limit={c.monthly_limit!} />
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+        <section className="card span-7">
+          <div className="card-head">
+            <h2>Recent transactions</h2>
+            <div className="row small">
+              <Link to="/expenses" className="muted">Expenses</Link>
+              <Link to="/income" className="muted">Income</Link>
+            </div>
+          </div>
+          <Recent month={r.month} />
+        </section>
+      </div>
+    </div>
+  )
+}
+
+function SpendingDonut({ r }: { r: MonthlyReport }) {
+  const spent = r.categories.filter((c) => c.total > 0)
+  if (spent.length === 0) return <p className="empty">Nothing spent this month.</p>
+  return (
+    <>
+      <div className="donut">
+        <Doughnut
+          data={{
+            labels: spent.map((c) => c.name),
+            datasets: [{
+              data: spent.map((c) => c.total),
+              backgroundColor: spent.map((c) => categoryColor(c.category_id)),
+              borderWidth: 0, borderRadius: 8, spacing: 4,
+            }],
+          }}
+          options={{ cutout: '74%', plugins: { legend: { display: false } } }}
+        />
+        <div className="donut-center">
+          <span className="muted small">Spent</span>
+          <strong>{money(r.total)}</strong>
+        </div>
+      </div>
+      <div className="legend small">
+        {spent.map((c) => (
+          <div key={c.category_id}>
+            <span className="dot" style={{ background: categoryColor(c.category_id) }} />
+            <span>{c.name}</span>
+            <strong>{money(c.total)}</strong>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function SixMonths({ month }: { month: string }) {
+  const months = [-5, -4, -3, -2, -1, 0].map((n) => shiftMonth(month, n))
+  // shortcut: 6 report calls; a dedicated /api/reports/trend endpoint would be one call if this ever feels slow
+  const reports = useLoad(() => Promise.all(months.map((m) => api.monthlyReport(m))), [month])
+  if (reports.error) return <p role="alert" className="error">{reports.error}</p>
+  if (!reports.data) return <Loading />
+  return (
+    <div className="bar-chart">
+      <Bar
+        data={{
+          labels: months.map((m) => monthLabel(m, 'short')),
+          datasets: [
+            { label: 'Income', data: reports.data.map((x) => x.income), backgroundColor: '#c6f432', borderRadius: 6 },
+            { label: 'Spent', data: reports.data.map((x) => x.total), backgroundColor: '#3a413c', borderRadius: 6 },
+          ],
+        }}
+        options={{
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8 } } },
+          scales: { x: { grid: { display: false } }, y: { ticks: { callback: (v) => money(Number(v)).replace('.00', '') } } },
+        }}
+      />
+    </div>
+  )
+}
+
+function Recent({ month }: { month: string }) {
+  const range = monthRange(month)
+  const entries = useLoad(async () => {
+    const [expenses, incomes] = await Promise.all([api.listExpenses(range), api.listIncomes(range)])
+    return [...expenses.map(fromExpense), ...incomes.map(fromIncome)]
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, 6)
+  }, [month])
+  if (entries.error) return <p role="alert" className="error">{entries.error}</p>
+  if (!entries.data) return <Loading />
+  return <TransactionList entries={entries.data} empty="No transactions this month." />
+}

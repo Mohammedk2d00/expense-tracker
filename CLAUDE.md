@@ -17,11 +17,13 @@ Changed 2026-11-28: **finishing fast is the goal; learning is no longer a goal.*
 
 ## Project facts
 - Stack: FastAPI JSON API, SQLite (plain `sqlite3`, no ORM), pytest; React + TypeScript (Vite) frontend with
-  React Router, Chart.js and Pico.css. Python venv in `.venv/`.
+  React Router and Chart.js, styled by our own `frontend/src/theme.css` (dark theme, lime accent, CSS variables;
+  no CSS framework). Python venv in `.venv/`.
 - `main.py`: the whole backend (DB helper, migrations, Pydantic models, `/api/...` routes). At the end it serves
   the built React app from `frontend/dist`, with unknown non-`/api` paths falling back to `index.html`.
-- `frontend/src/`: `api.ts` (every API call and type), `useLoad.ts` (data-loading hook), `ExpenseForm.tsx`,
-  `pages/` (Expenses, EditExpense, Categories, Budgets, Reports).
+- `frontend/src/`: `api.ts` (every API call, types, formatting, category colours), `useLoad.ts` (data-loading hook),
+  `charts.ts`, `components/` (`ui.tsx` icons/Money/Modal/Progress, `EntryForm.tsx`, `TransactionList.tsx`),
+  `pages/` (Dashboard, Ledger = Expenses and Income, Budgets, Categories).
 - The Jinja2 pages (`templets/`) were removed on 2026-11-28 when React replaced them.
 - `tests/`: pytest suite against the API; `conftest.py` gives each test a fresh temporary database.
 - `cheatsheet.md`: the owner's syntax reference. Keep the owner's "My notes" section untouched.

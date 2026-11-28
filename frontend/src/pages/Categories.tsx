@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { api, type Category } from '../api.ts'
+import { api, categoryColor, type Category } from '../api.ts'
+import { Icon, Loading } from '../components/ui.tsx'
 import { useLoad } from '../useLoad.ts'
 
 export default function Categories() {
@@ -25,34 +26,39 @@ export default function Categories() {
     if (await run(() => api.createCategory(name))) setName('')
   }
 
-  const remove = (c: Category) => run(() => api.deleteCategory(c.id))
+  function remove(c: Category) {
+    if (confirm(`Delete category "${c.name}"?`)) run(() => api.deleteCategory(c.id))
+  }
 
   return (
-    <>
-      <h1>Categories</h1>
-      <form onSubmit={add}>
-        <fieldset role="group">
-          <input aria-label="New category" placeholder="New category" value={name}
+    <div className="stack">
+      <div className="page-head"><h1>Categories</h1></div>
+      <section className="card stack">
+        <form className="row" onSubmit={add}>
+          <input className="input" aria-label="New category" placeholder="New category, e.g. Groceries" value={name}
                  onChange={(e) => setName(e.target.value)} required maxLength={50} />
-          <button>Add</button>
-        </fieldset>
-      </form>
-      {(error ?? categories.error) && <p role="alert" className="error">{error ?? categories.error}</p>}
-      {categories.data?.length === 0 && <p>No categories yet.</p>}
-      {!!categories.data?.length && (
-        <table className="striped">
-          <tbody>
+          <button className="btn btn-primary"><Icon name="plus" /> Add</button>
+        </form>
+        {(error ?? categories.error) && <p role="alert" className="error small">{error ?? categories.error}</p>}
+        {!categories.data ? (
+          <Loading />
+        ) : categories.data.length === 0 ? (
+          <p className="empty">No categories yet.</p>
+        ) : (
+          <div className="chips">
             {categories.data.map((c) => (
-              <tr key={c.id}>
-                <td>{c.name}</td>
-                <td>
-                  <button className="secondary outline" onClick={() => remove(c)}>Delete</button>
-                </td>
-              </tr>
+              <span className="tag" key={c.id}>
+                <span className="dot" style={{ background: categoryColor(c.id) }} />
+                {c.name}
+                <button className="icon-btn danger" onClick={() => remove(c)} aria-label={`Delete ${c.name}`}>
+                  <Icon name="x" size={14} />
+                </button>
+              </span>
             ))}
-          </tbody>
-        </table>
-      )}
-    </>
+          </div>
+        )}
+        <p className="muted small" style={{ margin: 0 }}>A category that still has expenses can't be deleted.</p>
+      </section>
+    </div>
   )
 }

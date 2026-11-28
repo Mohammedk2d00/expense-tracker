@@ -195,8 +195,9 @@ def test_monthly_report_totals(client):
     # by hand: food 10 + 5.25 = 15.25, transport 2 + 1.5 = 3.50, total 18.75 (Oct 31 and Dec 1 left out)
     assert report(client, "2026-11").json() == {
         "month": "2026-11", "prev_month": "2026-10", "next_month": "2026-12", "total": 18.75,
-        "categories": [{"name": "food", "n": 2, "total": 15.25, "monthly_limit": None},
-                       {"name": "transport", "n": 2, "total": 3.5, "monthly_limit": None}],
+        "prev_total": 100, "income": 0, "saved": -18.75,
+        "categories": [{"category_id": 1, "name": "food", "n": 2, "total": 15.25, "monthly_limit": None},
+                       {"category_id": 2, "name": "transport", "n": 2, "total": 3.5, "monthly_limit": None}],
     }
 
 
@@ -235,7 +236,7 @@ def test_report_shows_budgets(client):
     rows = {c["name"]: c for c in report(client, "2026-11").json()["categories"]}
     assert rows["food"]["total"] > rows["food"]["monthly_limit"]              # 12 > 10: over budget
     assert rows["transport"]["total"] <= rows["transport"]["monthly_limit"]   # 2 <= 50
-    assert rows["rent"] == {"name": "rent", "n": 0, "total": 0, "monthly_limit": 500}  # shown with no spending
+    assert rows["rent"] == {"category_id": 3, "name": "rent", "n": 0, "total": 0, "monthly_limit": 500}  # shown with no spending
 
 
 def test_budget_set_update_remove(client):
@@ -266,4 +267,47 @@ def test_docs_list_every_endpoint(client):
     paths = client.get("/openapi.json").json()["paths"]
     assert {"/api/expenses", "/api/expenses/{expense_id}", "/api/reports/monthly",
             "/api/categories", "/api/categories/{category_id}", "/api/budgets",
-            "/api/budgets/{category_id}"} <= set(paths)
+            "/api/budgets/{category_id}", "/api/incomes", "/api/incomes/{income_id}"} <= set(paths)
+
+
+# --- income ---
+
+INCOME = {"title": "Salary", "amount": 2500, "received_on": "2026-11-01"}
+
+
+def test_income_crud(client):
+    response = client.post("/api/incomes", json=INCOME)
+    assert response.status_code == 201
+    assert response.json() == {"id": 1, "title": "Salary", "amount": 2500, "received_on": "2026-11-01"}
+    assert client.put("/api/incomes/1", json={**INCOME, "amount": 2600}).json()["amount"] == 2600
+    assert client.get("/api/incomes/1").json()["amount"] == 2600
+    assert client.delete("/api/incomes/1").status_code == 204
+    assert client.get("/api/incomes").json() == []
+
+
+def test_income_missing_and_bad_input(client):
+    assert client.get("/api/incomes/9").status_code == 404
+    assert client.put("/api/incomes/9", json=INCOME).status_code == 404
+    assert client.delete("/api/incomes/9").status_code == 404
+    for bad in [{"amount": 0}, {"amount": -1}, {"amount": "inf"}, {"title": " "}, {"received_on": "2026-02-30"}]:
+        assert client.post("/api/incomes", json={**INCOME, **bad}).status_code == 422, bad
+    assert client.get("/api/incomes").json() == []
+
+
+def test_income_filters(client):
+    client.post("/api/incomes", json=INCOME)
+    client.post("/api/incomes", json={"title": "Freelance logo", "amount": 300, "received_on": "2026-11-20"})
+    client.post("/api/incomes", json={**INCOME, "received_on": "2026-10-01"})
+    titles = lambda q: [i["title"] for i in client.get(f"/api/incomes{q}").json()]
+    assert titles("") == ["Freelance logo", "Salary", "Salary"]  # newest first
+    assert titles("?from=2026-11-01&to=2026-11-30") == ["Freelance logo", "Salary"]
+    assert titles("?q=free") == ["Freelance logo"]
+
+
+def test_report_income_and_saved(client):
+    add(client, price=400, spent_on="2026-11-03")
+    add(client, price=250, spent_on="2026-10-03")
+    client.post("/api/incomes", json=INCOME)                                         # Nov 2500
+    client.post("/api/incomes", json={**INCOME, "amount": 99, "received_on": "2026-12-01"})  # not in Nov
+    r = report(client, "2026-11").json()
+    assert (r["income"], r["total"], r["saved"], r["prev_total"]) == (2500, 400, 2100, 250)

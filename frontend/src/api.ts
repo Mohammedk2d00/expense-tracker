@@ -9,17 +9,28 @@ export type Expense = {
   spent_on: string // YYYY-MM-DD
 }
 export type ExpenseInput = Omit<Expense, 'id' | 'category'>
+export type Income = { id: number; title: string; amount: number; received_on: string }
+export type IncomeInput = Omit<Income, 'id'>
 export type Category = { id: number; name: string }
 export type Budget = { category_id: number; name: string; monthly_limit: number | null }
-export type CategoryTotal = { name: string; n: number; total: number; monthly_limit: number | null }
+export type CategoryTotal = {
+  category_id: number
+  name: string
+  n: number
+  total: number
+  monthly_limit: number | null
+}
 export type MonthlyReport = {
   month: string
   prev_month: string
   next_month: string
-  total: number
+  total: number // spent
+  prev_total: number
+  income: number
+  saved: number
   categories: CategoryTotal[]
 }
-export type ExpenseFilters = { category?: string; from?: string; to?: string; q?: string }
+export type Filters = { category?: string; from?: string; to?: string; q?: string }
 
 type ValidationError = { loc?: (string | number)[]; msg: string }
 
@@ -42,13 +53,20 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (res.status === 204 ? undefined : await res.json()) as T
 }
 
+// drop empty filters so the URL stays clean
+const query = (filters: Filters) =>
+  new URLSearchParams(Object.entries(filters).filter(([, v]) => v) as [string, string][]).toString()
+
 export const api = {
-  listExpenses: (filters: ExpenseFilters) =>
-    request<Expense[]>('GET', `/expenses?${new URLSearchParams(filters)}`),
-  getExpense: (id: number) => request<Expense>('GET', `/expenses/${id}`),
+  listExpenses: (filters: Filters = {}) => request<Expense[]>('GET', `/expenses?${query(filters)}`),
   createExpense: (input: ExpenseInput) => request<Expense>('POST', '/expenses', input),
   updateExpense: (id: number, input: ExpenseInput) => request<Expense>('PUT', `/expenses/${id}`, input),
   deleteExpense: (id: number) => request<void>('DELETE', `/expenses/${id}`),
+
+  listIncomes: (filters: Filters = {}) => request<Income[]>('GET', `/incomes?${query(filters)}`),
+  createIncome: (input: IncomeInput) => request<Income>('POST', '/incomes', input),
+  updateIncome: (id: number, input: IncomeInput) => request<Income>('PUT', `/incomes/${id}`, input),
+  deleteIncome: (id: number) => request<void>('DELETE', `/incomes/${id}`),
 
   listCategories: () => request<Category[]>('GET', '/categories'),
   createCategory: (name: string) => request<Category>('POST', '/categories', { name }),
@@ -62,10 +80,67 @@ export const api = {
     request<MonthlyReport>('GET', `/reports/monthly${month ? `?month=${month}` : ''}`),
 }
 
-export const money = (n: number) => `$${n.toFixed(2)}`
+// One shape for both expenses and income, so lists and forms are written once.
+export type Entry = {
+  kind: 'expense' | 'income'
+  id: number
+  title: string
+  amount: number
+  date: string
+  category_id?: number
+  category?: string
+}
+export type EntryInput = { title: string; amount: number; date: string; category_id?: number }
+
+export const fromExpense = (e: Expense): Entry => ({
+  kind: 'expense', id: e.id, title: e.title, amount: e.price, date: e.spent_on,
+  category_id: e.category_id, category: e.category,
+})
+export const fromIncome = (i: Income): Entry => ({
+  kind: 'income', id: i.id, title: i.title, amount: i.amount, date: i.received_on,
+})
+
+export const entryApi = {
+  expense: {
+    list: async (f: Filters) => (await api.listExpenses(f)).map(fromExpense),
+    create: (x: EntryInput) => api.createExpense({ title: x.title, price: x.amount, spent_on: x.date, category_id: x.category_id! }),
+    update: (id: number, x: EntryInput) =>
+      api.updateExpense(id, { title: x.title, price: x.amount, spent_on: x.date, category_id: x.category_id! }),
+    remove: api.deleteExpense,
+  },
+  income: {
+    list: async (f: Filters) => (await api.listIncomes(f)).map(fromIncome),
+    create: (x: EntryInput) => api.createIncome({ title: x.title, amount: x.amount, received_on: x.date }),
+    update: (id: number, x: EntryInput) => api.updateIncome(id, { title: x.title, amount: x.amount, received_on: x.date }),
+    remove: api.deleteIncome,
+  },
+}
+
+// ---------- formatting ----------
+
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+export const money = (n: number) => usd.format(n)
+
+// "2026-11" -> "November 2026"
+export const monthLabel = (month: string, style: 'long' | 'short' = 'long') =>
+  new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1).toLocaleString('en-US', {
+    month: style,
+    ...(style === 'long' ? { year: 'numeric' } : {}),
+  })
+
+// "2026-11-05" -> "Nov 5, 2026"
+export const dayLabel = (day: string) =>
+  new Date(`${day}T00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 
 // shiftMonth("2026-01", -1) === "2025-12"
 export function shiftMonth(month: string, n: number): string {
   const index = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + n
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`
 }
+
+// first and last day of a month as filter values ("-31" is fine: dates compare as text)
+export const monthRange = (month: string) => ({ from: `${month}-01`, to: `${month}-31` })
+
+// the same category always gets the same colour, in the list, the donut and the budgets
+const PALETTE = ['#c6f432', '#7dd3fc', '#c084fc', '#fb923c', '#f472b6', '#facc15', '#34d399', '#818cf8', '#f87171', '#a3a3a3']
+export const categoryColor = (id: number) => PALETTE[(id - 1) % PALETTE.length]
