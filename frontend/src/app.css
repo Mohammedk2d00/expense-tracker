@@ -1,0 +1,32 @@
+/* Pico styles plain HTML; only app-specific bits live here. */
+.error,
+.over-budget {
+  color: var(--pico-del-color);
+  font-weight: bold;
+}
+td button,
+td [role='button'] {
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+  width: auto;
+}
+td form {
+  margin: 0;
+}
+.actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.month-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.charts canvas {
+  max-height: 320px;
+}
+/* let the top bar wrap onto two lines on narrow phones instead of pushing the page sideways */
+header nav,
+header nav ul {
+  flex-wrap: wrap;
+}

@@ -16,10 +16,14 @@ Changed 2026-11-28: **finishing fast is the goal; learning is no longer a goal.*
 - Update `PROGRESS.md` at the end of every session.
 
 ## Project facts
-- Stack: FastAPI, SQLite (plain `sqlite3`, no ORM), Jinja2 templates, pytest. Python venv in `.venv/`.
-- `main.py`: the whole app (DB helper, migrations, `ExpenseIn` validation model, routes).
-- `templets/` (spelling is intentional, keep it): `index.html`, `edit.html`.
-- `tests/`: pytest suite; `conftest.py` gives each test a fresh temporary database.
+- Stack: FastAPI JSON API, SQLite (plain `sqlite3`, no ORM), pytest; React + TypeScript (Vite) frontend with
+  React Router, Chart.js and Pico.css. Python venv in `.venv/`.
+- `main.py`: the whole backend (DB helper, migrations, Pydantic models, `/api/...` routes). At the end it serves
+  the built React app from `frontend/dist`, with unknown non-`/api` paths falling back to `index.html`.
+- `frontend/src/`: `api.ts` (every API call and type), `useLoad.ts` (data-loading hook), `ExpenseForm.tsx`,
+  `pages/` (Expenses, EditExpense, Categories, Budgets, Reports).
+- The Jinja2 pages (`templets/`) were removed on 2026-11-28 when React replaced them.
+- `tests/`: pytest suite against the API; `conftest.py` gives each test a fresh temporary database.
 - `cheatsheet.md`: the owner's syntax reference. Keep the owner's "My notes" section untouched.
 - The owner's code comments are theirs: never delete or reword them unless asked.
 
@@ -27,8 +31,15 @@ Run:
 ```bash
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-fastapi dev main.py                  # http://127.0.0.1:8000/expenses
 python -m pytest
+
+# development: two terminals
+fastapi dev main.py                  # API on http://127.0.0.1:8000 (docs at /docs)
+cd frontend && npm install && npm run dev   # app on http://localhost:5173, /api proxied to :8000
+
+# production-style: one server
+cd frontend && npm run build && cd ..
+fastapi run main.py                  # app + API on http://127.0.0.1:8000
 ```
 
 ## Safety rules

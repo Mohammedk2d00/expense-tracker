@@ -1,11 +1,12 @@
 # tools that python can use, and they dont exist by default in python
 from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
 from fastapi import Request
-from fastapi.templating import Jinja2Templates
-from fastapi import Form, Query, Depends, Response
-from fastapi.responses import RedirectResponse, JSONResponse
+from fastapi import Query, Depends, Response
+from fastapi.responses import JSONResponse
 from fastapi import HTTPException
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from pathlib import Path
 from pydantic import BaseModel, Field
 from datetime import date
 from typing import Annotated
@@ -91,8 +92,8 @@ def run_migrations():
 run_migrations()
 
 
-# The rules for one expense, written once and used by the add and edit routes (and later by the JSON API).
-# FastAPI checks every submitted form against these rules before our function runs;
+# The rules for one expense, written once and used by the create and update API routes.
+# FastAPI checks every submitted body against these rules before our function runs;
 # if any rule fails, it answers 422 with the reason and our code never sees the bad data.
 class ExpenseIn(BaseModel):
     title: str = Field(max_length=100, pattern=r"\S")    # \S = must contain at least one non-space character
@@ -126,8 +127,24 @@ class MonthlyReport(BaseModel):
     categories: list[CategoryTotal]
 
 
-#creates templet engine and tells which folder holds the html file.
-templets = Jinja2Templates(directory="templets")
+class CategoryIn(BaseModel):
+    name: str = Field(max_length=50, pattern=r"\S")
+
+
+class Category(BaseModel):
+    id: int
+    name: str
+
+
+# monthly_limit null = remove the budget
+class BudgetIn(BaseModel):
+    monthly_limit: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
+class Budget(BaseModel):
+    category_id: int
+    name: str
+    monthly_limit: float | None
 
 
 # One place for every database rule break: duplicate category name, unknown category_id,
@@ -137,12 +154,10 @@ def integrity_error(request: Request, exc: sqlite3.IntegrityError):
     return JSONResponse({"detail": f"Not saved: {exc}"}, status_code=409)
 
 
-def get_categories(conn):
-    return conn.execute("SELECT * FROM categories ORDER BY name").fetchall()
 
 # Optional filters from the URL, e.g. /expenses?category=1&from=2026-11-01&to=2026-11-30&q=pizza
 # Empty values (a blank field in the filter form) mean "no filter". "from" is a Python keyword, hence the alias.
-# Shared by the HTML list page and GET /api/expenses through Depends.
+# Used by GET /api/expenses through Depends.
 def expense_filters(category: str = "", from_: Annotated[str, Query(alias="from")] = "", to: str = "", q: str = ""):
     return {"category": category, "from": from_, "to": to, "q": q}
 
@@ -165,17 +180,6 @@ def query_expenses(conn, filters, expense_id=None):
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY e.spent_on DESC"
     return [dict(r) for r in conn.execute(sql, params)]
-
-
-# it tells the app to fill the index.html with data from expenses and send back the html and this happen when the broweser send a GET request
-@app.get("/expenses", response_class=HTMLResponse)
-def home(request: Request, filters: Annotated[dict, Depends(expense_filters)]):
-    conn = get_conn()
-    rows = query_expenses(conn, filters)
-    categories = get_categories(conn)
-    conn.close()
-    return templets.TemplateResponse(request, "index.html",
-                                     {"expenses": rows, "categories": categories, "filters": filters})
 
 
 MonthParam = Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")]
@@ -208,110 +212,7 @@ def monthly_report(month):
             "total": round(sum(c["total"] for c in categories), 2), "categories": categories}
 
 
-# Monthly summary: total and per-category totals for one month, e.g. /reports?month=2026-11 (default: this month).
-# The two charts on the page fetch their numbers from /api/reports/monthly.
-@app.get("/reports", response_class=HTMLResponse)
-def reports(request: Request, month: MonthParam = None):
-    report = monthly_report(month)
-    last_6 = [shift_month(report["month"], n) for n in range(-5, 1)]
-    return templets.TemplateResponse(request, "reports.html", {**report, "last_6": last_6})
-
-#return a fixed html page about the idea of the app
-@app.get("/about", response_class=HTMLResponse)
-def about():
-    return  "<h1>About</h1><p>This app tracks my spending.</p>"
-
-# this function takes an input form the user and add it into the Database.
-# Annotated[ExpenseIn, Form()] = "build an ExpenseIn from the form fields with the same names".
-@app.post("/expenses/add")
-def add_expense(expense: Annotated[ExpenseIn, Form()]):
-    # closing() closes the connection even when the database refuses the change
-    with closing(get_conn()) as conn:
-        conn.execute("INSERT INTO expenses (title, price, category_id, spent_on) VALUES (?, ?, ?, ?)",
-                     (expense.title, expense.price, expense.category_id, expense.spent_on.isoformat()))
-        conn.commit()
-    return RedirectResponse("/expenses", status_code=303)
-
-@app.post("/expenses/{expense_id}/delete")
-def delete_expenses(expense_id: int):
-    # closing() closes the connection even when the database refuses the change
-    with closing(get_conn()) as conn:
-        cursor = conn.execute("DELETE FROM expenses WHERE id = ?",(expense_id, ))
-        conn.commit()
-    # rowcount = how many rows the DELETE removed; 0 means that id did not exist
-    if cursor.rowcount == 0:
-        raise HTTPException(status_code=404, detail="Expense not found")
-    return RedirectResponse("/expenses", status_code=303)
-
-@app.get("/expenses/{expense_id}/edit")
-def edit_page(request: Request, expense_id: int):
-    conn = get_conn()
-    row = conn.execute("SELECT * FROM expenses WHERE id = ?", (expense_id, )).fetchone()
-    categories = get_categories(conn)
-    conn.close()
-    # fetchone() gives None when no row matches
-    if row is None:
-        raise HTTPException(status_code=404, detail="Expense not found")
-    return templets.TemplateResponse(request, "edit.html", {"expense": row, "categories": categories})
-
-@app.post("/expenses/{expense_id}/edit")
-def save_edited_expense(expense_id: int, expense: Annotated[ExpenseIn, Form()]):
-    # closing() closes the connection even when the database refuses the change
-    with closing(get_conn()) as conn:
-        cursor = conn.execute("UPDATE expenses SET title = ?, price = ?, category_id = ?, spent_on = ? WHERE id = ?",
-                              (expense.title, expense.price, expense.category_id, expense.spent_on.isoformat(), expense_id))
-        conn.commit()
-    if cursor.rowcount == 0:
-        raise HTTPException(status_code=404, detail="Expense not found")
-    return RedirectResponse("/expenses", status_code=303)
-
-
-@app.post("/categories/add")
-def add_category(name: Annotated[str, Form(max_length=50, pattern=r"\S")]):
-    # closing() closes the connection even when the database refuses the change
-    with closing(get_conn()) as conn:
-        conn.execute("INSERT INTO categories (name) VALUES (?)", (name.strip(),))
-        conn.commit()
-    return RedirectResponse("/expenses", status_code=303)
-
-
-# the foreign key refuses the delete while expenses still use the category (409 via integrity_error)
-@app.post("/categories/{category_id}/delete")
-def delete_category(category_id: int):
-    # closing() closes the connection even when the database refuses the change
-    with closing(get_conn()) as conn:
-        cursor = conn.execute("DELETE FROM categories WHERE id = ?", (category_id,))
-        conn.commit()
-    if cursor.rowcount == 0:
-        raise HTTPException(status_code=404, detail="Category not found")
-    return RedirectResponse("/expenses", status_code=303)
-
-
-@app.get("/budgets", response_class=HTMLResponse)
-def budgets_page(request: Request):
-    conn = get_conn()
-    rows = conn.execute("""SELECT c.id, c.name, b.monthly_limit FROM categories c
-                           LEFT JOIN budgets b ON b.category_id = c.id ORDER BY c.name""").fetchall()
-    conn.close()
-    return templets.TemplateResponse(request, "budgets.html", {"rows": rows})
-
-
-# set or change a category's limit; a blank limit removes the budget
-@app.post("/budgets/{category_id}")
-def save_budget(category_id: int,
-                monthly_limit: Annotated[float | None, Form(gt=0, allow_inf_nan=False)] = None):
-    with closing(get_conn()) as conn:
-        if monthly_limit is None:
-            conn.execute("DELETE FROM budgets WHERE category_id = ?", (category_id,))
-        else:
-            conn.execute("""INSERT INTO budgets (category_id, monthly_limit) VALUES (?, ?)
-                            ON CONFLICT(category_id) DO UPDATE SET monthly_limit = excluded.monthly_limit""",
-                         (category_id, monthly_limit))
-        conn.commit()
-    return RedirectResponse("/budgets", status_code=303)
-
-
-# ---------- JSON API (F6): same data and rules as the HTML pages; listed at /docs ----------
+# ---------- JSON API: everything the React app (frontend/) uses; listed at /docs ----------
 
 def get_expense_or_404(conn, expense_id):
     rows = query_expenses(conn, {}, expense_id)
@@ -365,3 +266,79 @@ def api_delete_expense(expense_id: int):
 @app.get("/api/reports/monthly", response_model=MonthlyReport)
 def api_monthly_report(month: MonthParam = None):
     return monthly_report(month)
+
+
+@app.get("/api/categories", response_model=list[Category])
+def api_list_categories():
+    with closing(get_conn()) as conn:
+        return [dict(r) for r in conn.execute("SELECT id, name FROM categories ORDER BY name")]
+
+
+@app.post("/api/categories", response_model=Category, status_code=201)
+def api_create_category(category: CategoryIn):
+    with closing(get_conn()) as conn:
+        try:
+            cursor = conn.execute("INSERT INTO categories (name) VALUES (?)", (category.name.strip(),))
+        except sqlite3.IntegrityError:
+            raise HTTPException(status_code=409, detail=f"Category '{category.name.strip()}' already exists")
+        conn.commit()
+        return {"id": cursor.lastrowid, "name": category.name.strip()}
+
+
+# the foreign key refuses the delete while expenses still use the category
+@app.delete("/api/categories/{category_id}", status_code=204)
+def api_delete_category(category_id: int):
+    with closing(get_conn()) as conn:
+        try:
+            cursor = conn.execute("DELETE FROM categories WHERE id = ?", (category_id,))
+        except sqlite3.IntegrityError:
+            raise HTTPException(status_code=409, detail="This category still has expenses; delete or move them first")
+        conn.commit()
+    if cursor.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Category not found")
+    return Response(status_code=204)
+
+
+BUDGETS_SQL = """SELECT c.id AS category_id, c.name, b.monthly_limit FROM categories c
+                 LEFT JOIN budgets b ON b.category_id = c.id"""
+
+
+# every category with its limit (null when it has no budget)
+@app.get("/api/budgets", response_model=list[Budget])
+def api_list_budgets():
+    with closing(get_conn()) as conn:
+        return [dict(r) for r in conn.execute(BUDGETS_SQL + " ORDER BY c.name")]
+
+
+@app.put("/api/budgets/{category_id}", response_model=Budget)
+def api_set_budget(category_id: int, budget: BudgetIn):
+    with closing(get_conn()) as conn:
+        if conn.execute("SELECT 1 FROM categories WHERE id = ?", (category_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="Category not found")
+        if budget.monthly_limit is None:
+            conn.execute("DELETE FROM budgets WHERE category_id = ?", (category_id,))
+        else:
+            conn.execute("""INSERT INTO budgets (category_id, monthly_limit) VALUES (?, ?)
+                            ON CONFLICT(category_id) DO UPDATE SET monthly_limit = excluded.monthly_limit""",
+                         (category_id, budget.monthly_limit))
+        conn.commit()
+        return dict(conn.execute(BUDGETS_SQL + " WHERE c.id = ?", (category_id,)).fetchone())
+
+
+# ---------- React app: the built files from frontend/dist (run "npm run build" in frontend/) ----------
+
+class SPAStaticFiles(StaticFiles):
+    """Serves the built React app. Any other path that is not /api gets index.html,
+    so a refresh on /reports or /expenses/3/edit still loads the app and React Router shows the page."""
+    async def get_response(self, path, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code != 404 or path.startswith("api"):
+                raise
+            return await super().get_response("index.html", scope)
+
+
+FRONTEND_DIST = Path(__file__).parent / "frontend" / "dist"
+if FRONTEND_DIST.is_dir():  # tests run without a build; mounted last so /api and /docs win
+    app.mount("/", SPAStaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")

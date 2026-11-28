@@ -12,15 +12,16 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F4 | Monthly summary | Done, committed 2026-11-28 |
 | F5 | Budgets | Done, committed 2026-11-28 |
 | F6 | JSON API and charts | Done, committed 2026-11-28 |
-| F7 | Styling and layout | Not started |
+| F7 | React frontend (replaces Jinja pages + styling) | Done, committed 2026-11-28 |
 | F8 | Deployment | Not started |
 
 ## Next step
-F7 styling and layout (`base.html` all pages extend, CSS framework from CDN, phone-width check). Open question: Pico.css or other.
+F8 deployment. The host must run `npm run build` in `frontend/` (or the built `dist/` must be uploaded) before starting FastAPI,
+and keep `tracker.db` across restarts. Update the Notion PRD for the React change if not done yet.
 
 ## Open questions
 - Where the project lives and how machines share it (home server setup in progress, 2026-11-27).
-- PRD section 11: host for F8; CSS framework for F7.
+- PRD section 11: host for F8.
 
 ## Session log
 - **2026-11-22 to 11-25 (Linux):** learned by hand: routes, Jinja2, forms, git, SQL CRUD, sqlite3, full CRUD in the app,
@@ -45,3 +46,7 @@ F7 styling and layout (`base.html` all pages extend, CSS framework from CDN, pho
   `/api/reports/monthly`; Pydantic `ExpenseOut`, `MonthlyReport`. Shared helpers `expense_filters` (Depends),
   `query_expenses`, `monthly_report`, `shift_month`. 409 errors are now JSON. Reports page draws a doughnut
   (by category) and a bar chart (last 6 months) with Chart.js via `fetch`; checked in headless Firefox.
+- **2026-11-28 (Linux):** owner chose React now (TypeScript, Pico.css, served by FastAPI) over Jinja + Pico.
+  Added `/api/categories` and `/api/budgets`; removed all HTML routes and `templets/`; tests rewritten against the API
+  (27). `frontend/`: Vite + React 19 + React Router + react-chartjs-2. Checked end to end in headless Chromium
+  (add/edit/delete, filters in URL survive refresh, errors shown, over-budget flag, charts, phone width).
