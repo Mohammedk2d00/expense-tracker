@@ -6,8 +6,8 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 
 | # | Feature | Status |
 |---|---------|--------|
-| F1 | Validation, 404s, tests | Code written (Windows session, 2026-11-26), **not reviewed or committed**; pytest not installed on the Linux machine yet |
-| F2 | Categories table | Not started |
+| F1 | Validation, 404s, tests | Done, committed 2026-11-28 |
+| F2 | Categories table | Done, committed 2026-11-28 |
 | F3 | Filter and search | Not started |
 | F4 | Monthly summary | Not started |
 | F5 | Budgets | Not started |
@@ -16,9 +16,7 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F8 | Deployment | Not started |
 
 ## Next step
-1. `pip install -r requirements.txt`, run `python -m pytest`.
-2. Owner reviews the F1 changes (validation model `ExpenseIn`, 404s, `DB_PATH`, `run_migrations()`, tests).
-3. Commit F1. Then F2.
+F3 filter and search (`GET /expenses?category=&from=&to=&q=`, total reflects filtered rows).
 
 ## Open questions
 - Where the project lives and how machines share it (home server setup in progress, 2026-11-27).
@@ -31,3 +29,8 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 - **2026-11-26 (Windows):** PRD written in Notion. F1 code: `ExpenseIn`, 404s, `DB_PATH`, tests, `requirements.txt`.
 - **2026-11-27 (Linux):** added `CLAUDE.md` and `PROGRESS.md` so every machine and session shares the same rules and status.
   Decision: Notion PRD replaces the earlier Linux-only milestone plan; the AI CFO is the separate "Maria" project.
+- **2026-11-28 (Linux):** committed F1. Plan changed: finish fast, learning no longer a goal (`CLAUDE.md` updated).
+  F2 built: `categories` table (name UNIQUE, case-insensitive), expenses rebuilt with `category_id` foreign key
+  (migrations 3-9), `PRAGMA foreign_keys = ON` in `get_conn()`, dropdowns, add/delete category, `IntegrityError` -> 409.
+  Write routes use `closing()` so a refused change can't leave the DB locked. Real `tracker.db` migrated;
+  backup in `tracker.backup-2026-11-28.db`.

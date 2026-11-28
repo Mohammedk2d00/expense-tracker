@@ -4,12 +4,13 @@ from fastapi.responses import HTMLResponse
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
 from fastapi import Form
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, PlainTextResponse
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from datetime import date
 from typing import Annotated
 import sqlite3
+from contextlib import closing
 import os
 
 # which database file to use. Tests and the deployed app set DB_PATH to their own file;
@@ -21,6 +22,8 @@ DB_PATH = os.environ.get("DB_PATH", "tracker.db")
 def get_conn():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
+    # SQLite ignores foreign keys unless every connection turns them on
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn 
 
 # create the web app. everytime fast api runs, it search for this variable, and it can create also other routes using it.
@@ -42,6 +45,27 @@ MIGRATIONS = [
     """,
     # 2: index on the date: the list page sorts by date, and monthly reports will filter by it
     "CREATE INDEX IF NOT EXISTS idx_expenses_spent_on ON expenses(spent_on)",
+    # 3-9 (F2): move categories into their own table. SQLite cannot add a NOT NULL foreign key
+    # to a table that has rows, so we rebuild expenses: new table, copy rows, drop old, rename.
+    # NOCASE: "Food" and "food" are the same category.
+    "CREATE TABLE categories(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
+    "INSERT OR IGNORE INTO categories(name) SELECT DISTINCT TRIM(category) FROM expenses",
+    """
+    CREATE TABLE expenses_new(
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    price REAL NOT NULL,
+    category_id INTEGER NOT NULL REFERENCES categories(id),
+    spent_on TEXT NOT NULL)
+    """,
+    """
+    INSERT INTO expenses_new(id, title, price, category_id, spent_on)
+    SELECT e.id, e.title, e.price, c.id, e.spent_on
+    FROM expenses e JOIN categories c ON c.name = TRIM(e.category)
+    """,
+    "DROP TABLE expenses",
+    "ALTER TABLE expenses_new RENAME TO expenses",
+    "CREATE INDEX idx_expenses_spent_on ON expenses(spent_on)",
 ]
 
 # in a function so tests can run the migrations again on a fresh test database.
@@ -66,20 +90,35 @@ run_migrations()
 class ExpenseIn(BaseModel):
     title: str = Field(max_length=100, pattern=r"\S")    # \S = must contain at least one non-space character
     price: float = Field(gt=0, allow_inf_nan=False)       # greater than 0; rejects "inf" and "nan"
-    category: str = Field(max_length=50, pattern=r"\S")
+    category_id: int
     spent_on: date                                        # must be a real YYYY-MM-DD date (2026-02-30 fails)
 
 
 #creates templet engine and tells which folder holds the html file.
 templets = Jinja2Templates(directory="templets")
 
+
+# One place for every database rule break: duplicate category name, unknown category_id,
+# deleting a category that still has expenses. Answer 409 (conflict) instead of crashing with 500.
+@app.exception_handler(sqlite3.IntegrityError)
+def integrity_error(request: Request, exc: sqlite3.IntegrityError):
+    return PlainTextResponse(f"Not saved: {exc}", status_code=409)
+
+
+def get_categories(conn):
+    return conn.execute("SELECT * FROM categories ORDER BY name").fetchall()
+
 # it tells the app to fill the index.html with data from expenses and send back the html and this happen when the broweser send a GET request
 @app.get("/expenses", response_class=HTMLResponse)
 def home(request: Request):
     conn = get_conn()
-    rows = conn.execute("SELECT * FROM expenses ORDER BY spent_on DESC").fetchall()
+    rows = conn.execute("""
+        SELECT e.*, c.name AS category FROM expenses e
+        JOIN categories c ON c.id = e.category_id
+        ORDER BY e.spent_on DESC""").fetchall()
+    categories = get_categories(conn)
     conn.close()
-    return templets.TemplateResponse(request, "index.html", {"expenses": rows})
+    return templets.TemplateResponse(request, "index.html", {"expenses": rows, "categories": categories})
 
 #return a fixed html page about the idea of the app
 @app.get("/about", response_class=HTMLResponse)
@@ -90,19 +129,19 @@ def about():
 # Annotated[ExpenseIn, Form()] = "build an ExpenseIn from the form fields with the same names".
 @app.post("/expenses/add")
 def add_expense(expense: Annotated[ExpenseIn, Form()]):
-    conn = get_conn()
-    conn.execute("INSERT INTO expenses (title, price, category, spent_on) VALUES (?, ?, ?, ?)",
-                 (expense.title, expense.price, expense.category, expense.spent_on.isoformat()))
-    conn.commit()
-    conn.close()
+    # closing() closes the connection even when the database refuses the change
+    with closing(get_conn()) as conn:
+        conn.execute("INSERT INTO expenses (title, price, category_id, spent_on) VALUES (?, ?, ?, ?)",
+                     (expense.title, expense.price, expense.category_id, expense.spent_on.isoformat()))
+        conn.commit()
     return RedirectResponse("/expenses", status_code=303)
 
 @app.post("/expenses/{expense_id}/delete")
 def delete_expenses(expense_id: int):
-    conn = get_conn()
-    cursor = conn.execute("DELETE FROM expenses WHERE id = ?",(expense_id, ))
-    conn.commit()
-    conn.close()
+    # closing() closes the connection even when the database refuses the change
+    with closing(get_conn()) as conn:
+        cursor = conn.execute("DELETE FROM expenses WHERE id = ?",(expense_id, ))
+        conn.commit()
     # rowcount = how many rows the DELETE removed; 0 means that id did not exist
     if cursor.rowcount == 0:
         raise HTTPException(status_code=404, detail="Expense not found")
@@ -112,20 +151,41 @@ def delete_expenses(expense_id: int):
 def edit_page(request: Request, expense_id: int):
     conn = get_conn()
     row = conn.execute("SELECT * FROM expenses WHERE id = ?", (expense_id, )).fetchone()
+    categories = get_categories(conn)
     conn.close()
     # fetchone() gives None when no row matches
     if row is None:
         raise HTTPException(status_code=404, detail="Expense not found")
-    return templets.TemplateResponse(request, "edit.html", {"expense": row})
+    return templets.TemplateResponse(request, "edit.html", {"expense": row, "categories": categories})
 
 @app.post("/expenses/{expense_id}/edit")
 def save_edited_expense(expense_id: int, expense: Annotated[ExpenseIn, Form()]):
-    conn = get_conn()
-    cursor = conn.execute("UPDATE expenses SET title = ?, price = ?, category = ?, spent_on = ? WHERE id = ?",
-                          (expense.title, expense.price, expense.category, expense.spent_on.isoformat(), expense_id))
-    conn.commit()
-    conn.close()
+    # closing() closes the connection even when the database refuses the change
+    with closing(get_conn()) as conn:
+        cursor = conn.execute("UPDATE expenses SET title = ?, price = ?, category_id = ?, spent_on = ? WHERE id = ?",
+                              (expense.title, expense.price, expense.category_id, expense.spent_on.isoformat(), expense_id))
+        conn.commit()
     if cursor.rowcount == 0:
         raise HTTPException(status_code=404, detail="Expense not found")
     return RedirectResponse("/expenses", status_code=303)
 
+
+@app.post("/categories/add")
+def add_category(name: Annotated[str, Form(max_length=50, pattern=r"\S")]):
+    # closing() closes the connection even when the database refuses the change
+    with closing(get_conn()) as conn:
+        conn.execute("INSERT INTO categories (name) VALUES (?)", (name.strip(),))
+        conn.commit()
+    return RedirectResponse("/expenses", status_code=303)
+
+
+# the foreign key refuses the delete while expenses still use the category (409 via integrity_error)
+@app.post("/categories/{category_id}/delete")
+def delete_category(category_id: int):
+    # closing() closes the connection even when the database refuses the change
+    with closing(get_conn()) as conn:
+        cursor = conn.execute("DELETE FROM categories WHERE id = ?", (category_id,))
+        conn.commit()
+    if cursor.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Category not found")
+    return RedirectResponse("/expenses", status_code=303)

@@ -18,7 +18,23 @@
 <form method="post" action="/expenses/add">
     <input type="text" name="title" placeholder="Title" required>
     <input type="number" name="price" step="0.01" min="0.01"  placeholder="Price" required>
-    <input type="text" name="category" placeholder="Category" required>
+    <select name="category_id" required>
+      <option value="">Category</option>
+      {% for c in categories %}<option value="{{c.id}}">{{c.name}}</option>{% endfor %}
+    </select>
     <input type="date" name="spent_on" placeholder="Pick a date" required>
     <button>Add</button>
+</form>
+
+<h2>Categories</h2>
+<ul>
+  {% for c in categories %}
+    <li>{{c.name}}
+      <form method="post" action="/categories/{{c.id}}/delete" style="display: inline"><button>Delete</button></form>
+    </li>
+  {% endfor %}
+</ul>
+<form method="post" action="/categories/add">
+    <input type="text" name="name" placeholder="New category" required>
+    <button>Add category</button>
 </form>

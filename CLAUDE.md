@@ -8,16 +8,12 @@ Read this and `PROGRESS.md` at the start of every session, on any machine.
 - Where we are: `PROGRESS.md`. Update it at the end of every session (status, session log, next step).
 
 ## How we work
-- The owner is the **architect and reviewer**. Claude writes all the code.
-- **Before editing any project file:** explain what will change, why, and the trade-offs, then wait for approval.
-  Reading files and testing on copies need no approval.
-- Explain every technology and piece of code in plain English. Define new terms the first time they appear.
-- Treat the owner as a true beginner in every explanation: assume they have never met the idea before.
-  Start with the problem it solves, give an everyday comparison, then show the code line by line.
-- Real design choices: lay out the options with a recommendation; the owner decides.
-- After a change: show what changed, how it was tested, and anything the owner must know.
-- Session routine: short quiz on the previous session at the start, short quiz on today's work at the end
-  (the owner may skip). Then update `PROGRESS.md`.
+Changed 2026-11-28: **finishing fast is the goal; learning is no longer a goal.**
+- The owner is the **architect**. Claude writes all the code.
+- Real design choices (data model, user-visible behaviour, stack): lay out the options briefly with a recommendation;
+  the owner decides. Everything else: just build it, no approval needed per edit.
+- No beginner explanations or quizzes. After a feature: short summary of what changed and how it was tested.
+- Update `PROGRESS.md` at the end of every session.
 
 ## Project facts
 - Stack: FastAPI, SQLite (plain `sqlite3`, no ORM), Jinja2 templates, pytest. Python venv in `.venv/`.
