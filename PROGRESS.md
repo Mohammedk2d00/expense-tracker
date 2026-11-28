@@ -9,14 +9,14 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F1 | Validation, 404s, tests | Done, committed 2026-11-28 |
 | F2 | Categories table | Done, committed 2026-11-28 |
 | F3 | Filter and search | Done, committed 2026-11-28 |
-| F4 | Monthly summary | Not started |
+| F4 | Monthly summary | Done, committed 2026-11-28 |
 | F5 | Budgets | Not started |
 | F6 | JSON API and charts | Not started |
 | F7 | Styling and layout | Not started |
 | F8 | Deployment | Not started |
 
 ## Next step
-F4 monthly summary (`GET /reports?month=YYYY-MM`, total + per-category GROUP BY, prev/next links).
+F5 budgets (`budgets` table, page to set limits, report shows spent vs limit and flags over-budget).
 
 ## Open questions
 - Where the project lives and how machines share it (home server setup in progress, 2026-11-27).
@@ -36,3 +36,5 @@ F4 monthly summary (`GET /reports?month=YYYY-MM`, total + per-category GROUP BY,
   backup in `tracker.backup-2026-11-28.db`.
 - **2026-11-28 (Linux):** F3 built: `/expenses` filters `category` (category id), `from`, `to`, `q` (title LIKE),
   combined with AND via `?` placeholders; filter form on the list page; blank fields mean no filter.
+- **2026-11-28 (Linux):** F4 built: `GET /reports?month=YYYY-MM` (default this month, 422 on bad month),
+  `templets/reports.html` with total, per-category GROUP BY table, prev/next month links; link from the list page.

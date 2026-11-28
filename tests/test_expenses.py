@@ -186,3 +186,38 @@ def test_filters_combine(client):
 def test_empty_filters_show_everything(client):
     seed(client)  # what the filter form sends when every field is blank
     assert shown(client.get("/expenses?category=&from=&to=&q=").text) == {"Pizza", "Pizza night", "Salad", "Bus"}
+
+
+# --- F4: monthly summary ---
+
+def test_monthly_report_totals(client):
+    client.post("/categories/add", data={"name": "food"})
+    client.post("/categories/add", data={"name": "transport"})
+    for title, price, cat, day in [("Pizza", "10", "1", "2026-11-01"), ("Salad", "5.25", "1", "2026-11-30"),
+                                   ("Bus", "2", "2", "2026-11-07"), ("Taxi", "1.5", "2", "2026-11-15"),
+                                   ("October", "100", "1", "2026-10-31"), ("December", "100", "1", "2026-12-01")]:
+        client.post("/expenses/add", data={"title": title, "price": price, "category_id": cat, "spent_on": day})
+    page = client.get("/reports?month=2026-11").text
+    # by hand: food 10 + 5.25 = 15.25, transport 2 + 1.5 = 3.50, total 18.75 (Oct 31 and Dec 1 left out)
+    assert "Total spent: $18.75" in page
+    assert "<td>food</td><td>2</td><td>$15.25</td>" in page
+    assert "<td>transport</td><td>2</td><td>$3.50</td>" in page
+
+
+def test_report_prev_next_links(client):
+    page = client.get("/reports?month=2026-01").text
+    assert "month=2025-12" in page and "month=2026-02" in page
+    page = client.get("/reports?month=2026-12").text
+    assert "month=2026-11" in page and "month=2027-01" in page
+
+
+def test_report_defaults_to_this_month(client):
+    from datetime import date
+    page = client.get("/reports").text
+    assert f"Monthly report: {date.today():%Y-%m}" in page
+    assert "No expenses this month." in page
+
+
+def test_report_rejects_bad_month(client):
+    for bad in ["2026-13", "2026-1", "abc"]:
+        assert client.get(f"/reports?month={bad}").status_code == 422, bad

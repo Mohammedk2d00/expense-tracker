@@ -136,6 +136,26 @@ def home(request: Request, category: str = "", from_: Annotated[str, Query(alias
     return templets.TemplateResponse(request, "index.html",
                                      {"expenses": rows, "categories": categories, "filters": filters})
 
+# Monthly summary: total and per-category totals for one month, e.g. /reports?month=2026-11 (default: this month).
+@app.get("/reports", response_class=HTMLResponse)
+def reports(request: Request, month: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None):
+    if month is None:
+        month = date.today().strftime("%Y-%m")
+    year, m = int(month[:4]), int(month[5:])
+    prev_month = f"{year - (m == 1)}-{(m - 2) % 12 + 1:02d}"
+    next_month = f"{year + (m == 12)}-{m % 12 + 1:02d}"
+    conn = get_conn()
+    # a date range (not LIKE '2026-11%') so SQLite can use the index on spent_on
+    rows = conn.execute("""
+        SELECT c.name, COUNT(*) AS n, ROUND(SUM(e.price), 2) AS total
+        FROM expenses e JOIN categories c ON c.id = e.category_id
+        WHERE e.spent_on >= ? AND e.spent_on < ?
+        GROUP BY c.id ORDER BY total DESC""", (f"{month}-01", f"{next_month}-01")).fetchall()
+    conn.close()
+    total = round(sum(r["total"] for r in rows), 2)
+    return templets.TemplateResponse(request, "reports.html", {
+        "month": month, "prev_month": prev_month, "next_month": next_month, "rows": rows, "total": total})
+
 #return a fixed html page about the idea of the app
 @app.get("/about", response_class=HTMLResponse)
 def about():

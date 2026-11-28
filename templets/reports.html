@@ -1,0 +1,18 @@
+<h1>Monthly report: {{month}}</h1>
+<p>
+  <a href="/reports?month={{prev_month}}">&larr; {{prev_month}}</a> |
+  <a href="/reports?month={{next_month}}">{{next_month}} &rarr;</a> |
+  <a href="/expenses">Expenses</a>
+</p>
+<p>Total spent: ${{ "%.2f"|format(total) }}</p>
+
+{% if rows %}
+<table>
+  <tr><th>Category</th><th>Expenses</th><th>Total</th></tr>
+  {% for r in rows %}
+  <tr><td>{{r.name}}</td><td>{{r.n}}</td><td>${{ "%.2f"|format(r.total) }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>No expenses this month.</p>
+{% endif %}
