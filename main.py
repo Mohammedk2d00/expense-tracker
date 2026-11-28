@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
-from fastapi import Form
+from fastapi import Form, Query
 from fastapi.responses import RedirectResponse, PlainTextResponse
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -109,16 +109,32 @@ def get_categories(conn):
     return conn.execute("SELECT * FROM categories ORDER BY name").fetchall()
 
 # it tells the app to fill the index.html with data from expenses and send back the html and this happen when the broweser send a GET request
+# Optional filters from the URL, e.g. /expenses?category=1&from=2026-11-01&to=2026-11-30&q=pizza
+# Empty values (a blank field in the filter form) mean "no filter". "from" is a Python keyword, hence the alias.
 @app.get("/expenses", response_class=HTMLResponse)
-def home(request: Request):
+def home(request: Request, category: str = "", from_: Annotated[str, Query(alias="from")] = "",
+         to: str = "", q: str = ""):
+    # each condition is our own fixed text; user values only go in through ? placeholders
+    where, params = [], []
+    if category:
+        where.append("e.category_id = ?"); params.append(category)
+    if from_:
+        where.append("e.spent_on >= ?"); params.append(from_)  # YYYY-MM-DD text sorts like a date
+    if to:
+        where.append("e.spent_on <= ?"); params.append(to)
+    if q:
+        where.append("e.title LIKE ?"); params.append(f"%{q}%")  # LIKE ignores upper/lower case
+    sql = "SELECT e.*, c.name AS category FROM expenses e JOIN categories c ON c.id = e.category_id"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY e.spent_on DESC"
     conn = get_conn()
-    rows = conn.execute("""
-        SELECT e.*, c.name AS category FROM expenses e
-        JOIN categories c ON c.id = e.category_id
-        ORDER BY e.spent_on DESC""").fetchall()
+    rows = conn.execute(sql, params).fetchall()
     categories = get_categories(conn)
     conn.close()
-    return templets.TemplateResponse(request, "index.html", {"expenses": rows, "categories": categories})
+    filters = {"category": category, "from": from_, "to": to, "q": q}
+    return templets.TemplateResponse(request, "index.html",
+                                     {"expenses": rows, "categories": categories, "filters": filters})
 
 #return a fixed html page about the idea of the app
 @app.get("/about", response_class=HTMLResponse)

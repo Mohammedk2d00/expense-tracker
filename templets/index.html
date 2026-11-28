@@ -1,4 +1,15 @@
 <h1>My Expenses</h1>
+
+<form method="get" action="/expenses">
+    <select name="category">
+      <option value="">All categories</option>
+      {% for c in categories %}<option value="{{c.id}}" {% if c.id|string == filters.category %}selected{% endif %}>{{c.name}}</option>{% endfor %}
+    </select>
+    <input type="date" name="from" value="{{filters.from}}">
+    <input type="date" name="to" value="{{filters.to}}">
+    <input type="search" name="q" placeholder="Search title" value="{{filters.q}}">
+    <button>Filter</button> <a href="/expenses">Clear</a>
+</form>
 <ul>
   {% for expense in expenses %}
     <li>{{ expense.title }}: 

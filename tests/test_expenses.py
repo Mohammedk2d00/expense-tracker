@@ -141,3 +141,48 @@ def test_migration_keeps_old_categories(tmp_path, monkeypatch):
     conn.close()
     assert [tuple(r) for r in rows] == [(1, "Pizza", "food"), (2, "Bus", "Transport"), (3, "Burger", "food")]
     assert names == ["food", "Transport"]
+
+
+# --- F3: filter and search ---
+
+def seed(client):
+    """food = category 1, transport = category 2; four expenses across October and November."""
+    client.post("/categories/add", data={"name": "food"})
+    client.post("/categories/add", data={"name": "transport"})
+    for title, price, cat, day in [("Pizza", "10", "1", "2026-11-05"), ("Pizza night", "20", "1", "2026-10-20"),
+                                   ("Salad", "5", "1", "2026-11-10"), ("Bus", "2", "2", "2026-11-07")]:
+        client.post("/expenses/add", data={"title": title, "price": price, "category_id": cat, "spent_on": day})
+
+
+def shown(page):
+    return {t for t in ["Pizza night", "Salad", "Bus"] if t in page} | ({"Pizza"} if "Pizza:" in page else set())
+
+
+def test_filter_by_category(client):
+    seed(client)
+    page = client.get("/expenses?category=2").text
+    assert shown(page) == {"Bus"}
+    assert "Total spent: $2.0 " in page  # total covers filtered rows only
+
+
+def test_filter_by_date_range(client):
+    seed(client)
+    assert shown(client.get("/expenses?from=2026-11-06").text) == {"Bus", "Salad"}
+    assert shown(client.get("/expenses?to=2026-11-05").text) == {"Pizza", "Pizza night"}
+
+
+def test_search_title(client):
+    seed(client)
+    assert shown(client.get("/expenses?q=PIZZA").text) == {"Pizza", "Pizza night"}
+
+
+def test_filters_combine(client):
+    seed(client)
+    page = client.get("/expenses?category=1&from=2026-11-01&to=2026-11-30&q=pizza").text
+    assert shown(page) == {"Pizza"}
+    assert "Total spent: $10.0 " in page
+
+
+def test_empty_filters_show_everything(client):
+    seed(client)  # what the filter form sends when every field is blank
+    assert shown(client.get("/expenses?category=&from=&to=&q=").text) == {"Pizza", "Pizza night", "Salad", "Bus"}

@@ -8,7 +8,7 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 |---|---------|--------|
 | F1 | Validation, 404s, tests | Done, committed 2026-11-28 |
 | F2 | Categories table | Done, committed 2026-11-28 |
-| F3 | Filter and search | Not started |
+| F3 | Filter and search | Done, committed 2026-11-28 |
 | F4 | Monthly summary | Not started |
 | F5 | Budgets | Not started |
 | F6 | JSON API and charts | Not started |
@@ -16,7 +16,7 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F8 | Deployment | Not started |
 
 ## Next step
-F3 filter and search (`GET /expenses?category=&from=&to=&q=`, total reflects filtered rows).
+F4 monthly summary (`GET /reports?month=YYYY-MM`, total + per-category GROUP BY, prev/next links).
 
 ## Open questions
 - Where the project lives and how machines share it (home server setup in progress, 2026-11-27).
@@ -34,3 +34,5 @@ F3 filter and search (`GET /expenses?category=&from=&to=&q=`, total reflects fil
   (migrations 3-9), `PRAGMA foreign_keys = ON` in `get_conn()`, dropdowns, add/delete category, `IntegrityError` -> 409.
   Write routes use `closing()` so a refused change can't leave the DB locked. Real `tracker.db` migrated;
   backup in `tracker.backup-2026-11-28.db`.
+- **2026-11-28 (Linux):** F3 built: `/expenses` filters `category` (category id), `from`, `to`, `q` (title LIKE),
+  combined with AND via `?` placeholders; filter form on the list page; blank fields mean no filter.
