@@ -88,6 +88,7 @@ h2 {
   color: var(--accent-ink);
 }
 .tabs {
+  position: relative;
   display: flex;
   gap: 4px;
   padding: 5px;
@@ -96,6 +97,9 @@ h2 {
   border-radius: 999px;
 }
 .tabs a {
+  position: relative;
+  z-index: 1;
+  transition: color 0.25s;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -109,8 +113,16 @@ h2 {
   color: var(--text);
 }
 .tabs a.active {
-  background: var(--accent);
   color: var(--accent-ink);
+}
+.tab-indicator {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: transform 0.45s cubic-bezier(0.3, 1.3, 0.5, 1), width 0.45s cubic-bezier(0.3, 1.3, 0.5, 1);
 }
 .bottom-nav {
   display: none;
@@ -531,6 +543,232 @@ dialog::backdrop {
   gap: 12px;
 }
 
+/* ---------- motion ---------- */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(16px); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+@keyframes fade-out {
+  to { opacity: 0; }
+}
+@keyframes pop {
+  from { opacity: 0; transform: translateY(12px) scale(0.96); }
+}
+@keyframes pop-out {
+  to { opacity: 0; transform: translateY(8px) scale(0.97); }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(0.6); }
+}
+@keyframes shrink-out {
+  to { opacity: 0; transform: scale(0.6); }
+}
+@keyframes row-in {
+  from { opacity: 0; transform: translateX(-12px); }
+}
+@keyframes row-out {
+  0% { opacity: 1; transform: none; max-height: 90px; }
+  55% { opacity: 0; transform: translateX(48px); max-height: 90px; }
+  100% { opacity: 0; transform: translateX(48px); max-height: 0; padding-top: 0; padding-bottom: 0; border-top-width: 0; }
+}
+@keyframes flash {
+  0%, 35% { background: rgb(198 244 50 / 0.14); }
+}
+@keyframes grow {
+  from { width: 0; }
+}
+@keyframes shimmer {
+  to { background-position: -200% 0; }
+}
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 rgb(255 107 107 / 0.5); }
+  100% { box-shadow: 0 0 0 10px rgb(255 107 107 / 0); }
+}
+@keyframes bounce {
+  40% { transform: translateY(-4px); }
+}
+@keyframes intro-mark {
+  from { opacity: 0; transform: scale(0.3) rotate(-25deg); }
+}
+@keyframes curtain {
+  to { clip-path: inset(0 0 100% 0); }
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.95); }
+}
+
+/* page entrance: each block rises in, one after another */
+.page {
+  animation: fade-in 0.3s ease both;
+}
+.page :is(.stack, .grid) > * {
+  animation: rise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.page :is(.stack, .grid) > :nth-child(2) { animation-delay: 0.06s; }
+.page :is(.stack, .grid) > :nth-child(3) { animation-delay: 0.12s; }
+.page :is(.stack, .grid) > :nth-child(4) { animation-delay: 0.18s; }
+.page :is(.stack, .grid) > :nth-child(5) { animation-delay: 0.24s; }
+.page :is(.stack, .grid) > :nth-child(6) { animation-delay: 0.3s; }
+.page :is(.stack, .grid) > :nth-child(n + 7) { animation-delay: 0.36s; }
+
+/* list rows slide in; a new or edited row flashes lime; a deleted row slides out and its space closes */
+.tx {
+  border-radius: 12px;
+  animation: row-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.tx:nth-child(2) { animation-delay: 0.03s; }
+.tx:nth-child(3) { animation-delay: 0.06s; }
+.tx:nth-child(4) { animation-delay: 0.09s; }
+.tx:nth-child(5) { animation-delay: 0.12s; }
+.tx:nth-child(6) { animation-delay: 0.15s; }
+.tx:nth-child(n + 7) { animation-delay: 0.18s; }
+.tx.fresh {
+  animation: row-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both, flash 1.8s ease 0.1s;
+}
+.tx.leaving {
+  overflow: hidden;
+  pointer-events: none;
+  animation: row-out 0.32s ease-in forwards;
+}
+
+/* cards, buttons and pills respond to the pointer */
+.card {
+  transition: border-color 0.25s, transform 0.25s;
+}
+.card:hover {
+  border-color: #343b36;
+}
+.btn,
+.icon-btn,
+.pill {
+  transition: background 0.2s, color 0.2s, border-color 0.2s, transform 0.12s;
+}
+.btn:active,
+.icon-btn:active,
+.pill:active {
+  transform: scale(0.95);
+}
+.month-label {
+  animation: rise 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* budget bars grow in, then glide when the number changes */
+.progress > div {
+  transition: width 0.7s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.3s;
+  animation: grow 1s cubic-bezier(0.2, 0.8, 0.2, 1) 0.25s backwards;
+}
+.chip.bad {
+  animation: pulse 1.4s ease-out 0.8s 2;
+}
+
+/* dialog opens with a pop and closes with a quick fade */
+dialog[open] {
+  animation: pop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+dialog[open]::backdrop {
+  animation: fade-in 0.25s ease;
+}
+dialog.closing {
+  animation: pop-out 0.18s ease-in forwards;
+}
+dialog.closing::backdrop {
+  animation: fade-out 0.18s ease-in forwards;
+}
+
+/* category chips pop in and shrink away */
+.tag {
+  animation: pop-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+.tag.leaving {
+  pointer-events: none;
+  animation: shrink-out 0.25s ease-in forwards;
+}
+
+.bottom-nav a.active svg {
+  animation: bounce 0.4s ease;
+}
+
+/* loading placeholder */
+.skeleton {
+  height: 14px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+.bar-chart .stack {
+  padding-top: 20px;
+}
+
+/* toasts */
+.toasts {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 600;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.4);
+  animation: toast-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.toast.leaving {
+  animation: pop-out 0.3s ease-in forwards;
+}
+
+/* intro: logo pops, name rises, then a curtain lifts */
+.intro {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  background:
+    radial-gradient(600px 400px at 50% 40%, rgb(198 244 50 / 0.12), transparent 70%),
+    var(--bg);
+  cursor: pointer;
+}
+.intro.leave {
+  animation: curtain 0.7s cubic-bezier(0.7, 0, 0.3, 1) forwards;
+}
+.intro-mark {
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  border-radius: 26px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 0 60px rgb(198 244 50 / 0.35);
+  animation: intro-mark 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.4) both;
+}
+.intro-title {
+  font-size: 2.2rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  animation: rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 0.3s both;
+}
+.intro-sub {
+  color: var(--muted);
+  animation: rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 0.45s both;
+}
+
 /* ---------- phones ---------- */
 @media (max-width: 900px) {
   .span-5,
@@ -589,5 +827,26 @@ dialog::backdrop {
   }
   .form-row {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 720px) {
+  .toasts {
+    right: 50%;
+    bottom: 96px;
+    align-items: center;
+    transform: translateX(50%);
+  }
+}
+
+/* system setting "reduce motion": switch every animation and transition off */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  ::backdrop {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { api, categoryColor, money, monthLabel, type Budget, type CategoryTotal } from '../api.ts'
-import { Loading, Money, Progress } from '../components/ui.tsx'
+import { Loading, Money, Progress, useToast } from '../components/ui.tsx'
 import { useLoad } from '../useLoad.ts'
 
 export default function Budgets() {
@@ -35,6 +35,7 @@ function BudgetCard({ budget, spent, onSaved }: { budget: Budget; spent?: Catego
   const [limit, setLimit] = useState(budget.monthly_limit?.toString() ?? '')
   const [saved, setSaved] = useState(budget.monthly_limit)
   const [status, setStatus] = useState<string>()
+  const toast = useToast()
   const total = spent?.total ?? 0
 
   async function save(e: FormEvent) {
@@ -43,7 +44,7 @@ function BudgetCard({ budget, spent, onSaved }: { budget: Budget; spent?: Catego
     try {
       const result = await api.setBudget(budget.category_id, limit === '' ? null : Number(limit))
       setSaved(result.monthly_limit)
-      setStatus(result.monthly_limit === null ? 'Budget removed' : 'Saved')
+      toast(result.monthly_limit === null ? `${budget.name} budget removed` : `${budget.name} budget saved`)
       onSaved()
     } catch (err) {
       setStatus((err as Error).message)
@@ -70,7 +71,7 @@ function BudgetCard({ budget, spent, onSaved }: { budget: Budget; spent?: Catego
                aria-label={`Monthly limit for ${budget.name}`} value={limit} onChange={(e) => setLimit(e.target.value)} />
         <button className="btn">Save</button>
       </form>
-      {status && <span role="status" className="muted small">{status}</span>}
+      {status && <span role="alert" className="error small">{status}</span>}
     </section>
   )
 }

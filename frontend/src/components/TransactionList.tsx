@@ -6,17 +6,22 @@ type Props = {
   onEdit?: (entry: Entry) => void
   onDelete?: (entry: Entry) => void
   empty?: string
+  leaving?: string // key of the row playing its delete animation
+  fresh?: string // key of the row just added or edited, which flashes once
 }
 
+export const entryKey = (e: Entry) => `${e.kind}-${e.id}`
+
 // Rows like a bank app: coloured icon, title, category and date, amount on the right.
-export default function TransactionList({ entries, onEdit, onDelete, empty = 'Nothing here yet.' }: Props) {
+export default function TransactionList({ entries, onEdit, onDelete, empty = 'Nothing here yet.', leaving, fresh }: Props) {
   if (entries.length === 0) return <p className="empty">{empty}</p>
   return (
     <div className="tx-list">
       {entries.map((e) => {
+        const key = entryKey(e)
         const color = e.kind === 'income' ? '#c6f432' : categoryColor(e.category_id!)
         return (
-          <div className="tx" key={`${e.kind}-${e.id}`}>
+          <div className={`tx ${key === leaving ? 'leaving' : ''} ${key === fresh ? 'fresh' : ''}`} key={key}>
             <div className="tx-icon" style={{ background: `${color}22`, color }}>
               {e.kind === 'income' ? <Icon name="income" /> : e.category![0].toUpperCase()}
             </div>

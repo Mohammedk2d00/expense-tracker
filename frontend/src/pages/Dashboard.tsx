@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import {
   api, categoryColor, fromExpense, fromIncome, money, monthLabel, monthRange, shiftMonth, type MonthlyReport,
 } from '../api.ts'
-import '../charts.ts'
+import { barAnimation, donutAnimation } from '../charts.ts'
 import TransactionList from '../components/TransactionList.tsx'
 import { Loading, Money, MonthSwitch, Progress } from '../components/ui.tsx'
 import { useLoad } from '../useLoad.ts'
@@ -137,11 +137,11 @@ function SpendingDonut({ r }: { r: MonthlyReport }) {
               borderWidth: 0, borderRadius: 8, spacing: 4,
             }],
           }}
-          options={{ cutout: '74%', plugins: { legend: { display: false } } }}
+          options={{ cutout: '74%', animation: donutAnimation, plugins: { legend: { display: false } } }}
         />
         <div className="donut-center">
           <span className="muted small">Spent</span>
-          <strong>{money(r.total)}</strong>
+          <strong><Money value={r.total} /></strong>
         </div>
       </div>
       <div className="legend small">
@@ -162,7 +162,7 @@ function SixMonths({ month }: { month: string }) {
   // shortcut: 6 report calls; a dedicated /api/reports/trend endpoint would be one call if this ever feels slow
   const reports = useLoad(() => Promise.all(months.map((m) => api.monthlyReport(m))), [month])
   if (reports.error) return <p role="alert" className="error">{reports.error}</p>
-  if (!reports.data) return <Loading />
+  if (!reports.data) return <div className="bar-chart"><Loading lines={4} /></div>
   return (
     <div className="bar-chart">
       <Bar
@@ -175,6 +175,7 @@ function SixMonths({ month }: { month: string }) {
         }}
         options={{
           maintainAspectRatio: false,
+          animation: barAnimation,
           plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8 } } },
           scales: { x: { grid: { display: false } }, y: { ticks: { callback: (v) => money(Number(v)).replace('.00', '') } } },
         }}

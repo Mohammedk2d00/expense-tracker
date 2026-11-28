@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, entryApi, type Entry, type Filters } from '../api.ts'
 import EntryForm from '../components/EntryForm.tsx'
-import TransactionList from '../components/TransactionList.tsx'
-import { Icon, Loading, Modal, Money } from '../components/ui.tsx'
+import TransactionList, { entryKey } from '../components/TransactionList.tsx'
+import { Icon, Loading, Modal, Money, useToast, wait } from '../components/ui.tsx'
 import { useLoad } from '../useLoad.ts'
 
 const FILTER_KEYS = ['category', 'from', 'to', 'q'] as const
@@ -22,6 +22,11 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
   const categories = useLoad(api.listCategories)
   const [editing, setEditing] = useState<Entry | 'new' | null>(null)
   const [error, setError] = useState<string>()
+  const [leaving, setLeaving] = useState<string>()
+  const [fresh, setFresh] = useState<string>()
+  const toast = useToast()
+  // new data has arrived: the deleted row is gone, so stop marking it (ids can be reused later)
+  useEffect(() => setLeaving(undefined), [entries.data])
 
   function setFilter(key: (typeof FILTER_KEYS)[number], value: string) {
     const next = new URLSearchParams(params)
@@ -33,10 +38,13 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
   async function remove(e: Entry) {
     if (!confirm(`Delete "${e.title}"?`)) return
     setError(undefined)
+    setLeaving(entryKey(e)) // the row slides out while the delete request runs
     try {
-      await source.remove(e.id)
+      await Promise.all([source.remove(e.id), wait(320)])
+      toast(`Deleted "${e.title}"`)
       entries.reload()
     } catch (err) {
+      setLeaving(undefined)
       setError((err as Error).message)
     }
   }
@@ -97,6 +105,8 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
             entries={rows}
             onEdit={setEditing}
             onDelete={remove}
+            leaving={leaving}
+            fresh={fresh}
             empty={params.size ? 'Nothing matches these filters.' : `No ${label} yet.`}
           />
         )}
@@ -109,8 +119,9 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
           initial={editing === 'new' || editing === null ? undefined : editing}
           submitLabel={editing === 'new' ? `Add ${label}` : 'Save changes'}
           onSubmit={async (input) => {
-            if (editing === 'new') await source.create(input)
-            else if (editing) await source.update(editing.id, input)
+            const saved = editing === 'new' ? await source.create(input) : await source.update((editing as Entry).id, input)
+            setFresh(`${kind}-${saved.id}`)
+            toast(editing === 'new' ? `${isExpense ? 'Expense' : 'Income'} added` : 'Changes saved')
             setEditing(null)
             entries.reload()
           }}

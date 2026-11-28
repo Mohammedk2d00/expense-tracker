@@ -57,3 +57,7 @@ and keep `tracker.db` across restarts. Update the Notion PRD for the React chang
   New frontend: Dashboard (saved/income/spent/budget-left cards, donut, income-vs-spending bars, budget bars,
   recent transactions), Ledger page for Expenses and Income with add/edit modal and category pills, budget cards,
   category chips, bottom tab bar on phones. Old Reports page folded into the Dashboard (`/reports` redirects to `/`).
+- **2026-11-28 (Linux):** animations, CSS only (no library): intro splash once per session, page entrance stagger,
+  sliding tab indicator, count-up numbers, donut sweep and staggered bars, budget bars grow, dialog pop in/out,
+  rows slide in / flash when added or edited / slide out on delete, category chips pop, toasts, loading shimmer.
+  All switched off under the system "reduce motion" setting. Deletes now ask for confirmation.

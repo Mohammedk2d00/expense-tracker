@@ -1,6 +1,10 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { money, monthLabel } from '../api.ts'
+
+// People who turn on "reduce motion" in their system settings get no animations.
+export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // ---------- icons: small inline SVGs, so no icon library is needed ----------
 
@@ -17,6 +21,7 @@ const PATHS = {
   right: 'M9 6l6 6-6 6',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
   x: 'M6 6l12 12M18 6 6 18',
+  check: 'M5 12l5 5L20 7',
   wallet: 'M3 7a2 2 0 0 1 2-2h13v4M3 7v10a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2zM16 14h.01',
 }
 export type IconName = keyof typeof PATHS
@@ -30,12 +35,37 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   )
 }
 
-// ---------- money: "$1,234" with the cents dimmed ----------
+// ---------- numbers that count up to their value (and from old to new when it changes) ----------
 
+export function useCountUp(target: number, duration = 800) {
+  const [shown, setShown] = useState(() => (reducedMotion() ? target : 0))
+  const current = useRef(shown)
+  useEffect(() => {
+    if (reducedMotion()) {
+      current.current = target
+      setShown(target)
+      return
+    }
+    const begin = current.current
+    const start = performance.now()
+    let frame = 0
+    const tick = (now: number) => {
+      const t = Math.min((now - start) / duration, 1)
+      current.current = begin + (target - begin) * (1 - (1 - t) ** 3) // ease-out: fast start, gentle stop
+      setShown(current.current)
+      if (t < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [target, duration])
+  return shown
+}
+
+// "$1,234" with the cents dimmed; counts up when it appears or changes
 export function Money({ value, className }: { value: number; className?: string }) {
-  const [whole, cents] = money(value).split('.')
+  const [whole, cents] = money(useCountUp(value)).split('.')
   return (
-    <span className={className}>
+    <span className={className} aria-label={money(value)}>
       {whole}
       <span className="cents">.{cents}</span>
     </span>
@@ -48,13 +78,15 @@ export function MonthSwitch({ month, prev, next, to }: { month: string; prev: st
   return (
     <div className="month-switch">
       <Link className="icon-btn" to={`${to}?month=${prev}`} aria-label="Previous month"><Icon name="left" /></Link>
-      <span>{monthLabel(month)}</span>
+      <span key={month} className="month-label">{monthLabel(month)}</span>
       <Link className="icon-btn" to={`${to}?month=${next}`} aria-label="Next month"><Icon name="right" /></Link>
     </div>
   )
 }
 
-// ---------- modal: the browser's own <dialog>, which handles focus and the Esc key ----------
+// ---------- modal: the browser's own <dialog> (focus and Esc handled), with an open and a close animation ----------
+
+const CLOSE_MS = 180
 
 export function Modal({ open, title, onClose, children }: {
   open: boolean
@@ -63,22 +95,37 @@ export function Modal({ open, title, onClose, children }: {
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const [shown, setShown] = useState(open) // keeps the content on screen while the close animation plays
+
   useEffect(() => {
-    if (open) ref.current?.showModal()
-    else ref.current?.close()
+    const dialog = ref.current!
+    if (open) {
+      setShown(true)
+      if (!dialog.open) dialog.showModal()
+    } else if (dialog.open) {
+      dialog.classList.add('closing')
+      const timer = setTimeout(() => {
+        dialog.classList.remove('closing')
+        dialog.close()
+        setShown(false)
+      }, reducedMotion() ? 0 : CLOSE_MS)
+      return () => clearTimeout(timer)
+    }
   }, [open])
+
   return (
-    <dialog ref={ref} onClose={onClose} aria-label={title}>
+    // Esc fires "cancel": stop the instant close and run our animated one instead
+    <dialog ref={ref} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose() }}>
       <div className="card-head">
         <h2>{title}</h2>
         <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
       </div>
-      {open && children}
+      {shown && children}
     </dialog>
   )
 }
 
-// ---------- budget progress bar: lime, amber from 80%, red when over ----------
+// ---------- budget progress bar: grows in; lime, amber from 80%, red when over ----------
 
 export function Progress({ spent, limit }: { spent: number; limit: number }) {
   const ratio = spent / limit
@@ -90,6 +137,73 @@ export function Progress({ spent, limit }: { spent: number; limit: number }) {
   )
 }
 
-export function Loading() {
-  return <p className="muted">Loading…</p>
+// shimmering placeholder lines while data loads
+export function Loading({ lines = 3 }: { lines?: number }) {
+  return (
+    <div className="stack" role="status" aria-label="Loading">
+      {Array.from({ length: lines }, (_, i) => (
+        <div key={i} className="skeleton" style={{ width: `${[70, 95, 80, 60][i % 4]}%` }} />
+      ))}
+    </div>
+  )
+}
+
+// ---------- toasts: short "Expense added" messages that slide in and out ----------
+
+type Toast = { id: number; text: string; leaving?: boolean }
+const ToastContext = createContext<(text: string) => void>(() => {})
+export const useToast = () => useContext(ToastContext)
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const push = useCallback((text: string) => {
+    const id = Date.now() + Math.random()
+    setToasts((all) => [...all, { id, text }])
+    setTimeout(() => setToasts((all) => all.map((t) => (t.id === id ? { ...t, leaving: true } : t))), 2400)
+    setTimeout(() => setToasts((all) => all.filter((t) => t.id !== id)), 2700)
+  }, [])
+  return (
+    <ToastContext.Provider value={push}>
+      {children}
+      <div className="toasts" role="status" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast ${t.leaving ? 'leaving' : ''}`}>
+            <Icon name="check" size={16} />
+            {t.text}
+          </div>
+        ))}
+      </div>
+    </ToastContext.Provider>
+  )
+}
+
+// ---------- intro: logo and name, then a curtain lifts to reveal the app (once per browser session) ----------
+
+export function Intro({ onDone }: { onDone: () => void }) {
+  const [phase, setPhase] = useState<'show' | 'leave' | 'done'>(() =>
+    sessionStorage.getItem('intro-seen') || reducedMotion() ? 'done' : 'show',
+  )
+
+  useEffect(() => {
+    if (phase === 'show') {
+      sessionStorage.setItem('intro-seen', '1')
+      const timer = setTimeout(() => setPhase('leave'), 1400)
+      return () => clearTimeout(timer)
+    }
+    if (phase === 'leave') {
+      onDone() // start the page animations under the lifting curtain
+      const timer = setTimeout(() => setPhase('done'), 700)
+      return () => clearTimeout(timer)
+    }
+    onDone()
+  }, [phase, onDone])
+
+  if (phase === 'done') return null
+  return (
+    <div className={`intro ${phase === 'leave' ? 'leave' : ''}`} onClick={() => setPhase('leave')} aria-hidden="true">
+      <div className="intro-mark"><Icon name="wallet" size={40} /></div>
+      <div className="intro-title">Expense Tracker</div>
+      <div className="intro-sub">Know where your money goes</div>
+    </div>
+  )
 }
