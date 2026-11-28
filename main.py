@@ -5,12 +5,21 @@ from fastapi import Request
 from fastapi.templating import Jinja2Templates
 from fastapi import Form
 from fastapi.responses import RedirectResponse
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+from datetime import date
+from typing import Annotated
 import sqlite3
+import os
+
+# which database file to use. Tests and the deployed app set DB_PATH to their own file;
+# when it is not set, we use tracker.db like before.
+DB_PATH = os.environ.get("DB_PATH", "tracker.db")
 
 
 # connect the database to the python app.
 def get_conn():
-    conn = sqlite3.connect("tracker.db")
+    conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn 
 
@@ -18,21 +27,47 @@ def get_conn():
 app = FastAPI()
 
 
-# Create a table with 5 columns with each has its own rules.
-conn = get_conn()
-conn.execute("""
-CREATE TABLE IF NOT EXISTS expenses(
-id INTEGER PRIMARY KEY , 
-title TEXT NOT NULL,
-price FLOAT NOT NULL,
-category TEXT NOT NULL,
-spent_on TEXT NOT NULL)
+# Migrations: every change to the database structure, in order. Never edit or remove an old one;
+# only add new ones at the end. The database remembers how many have run (PRAGMA user_version),
+# so on every start only the new ones run, and existing data is kept.
+MIGRATIONS = [
+    # 1: Create a table with 5 columns with each has its own rules.
+    """
+    CREATE TABLE IF NOT EXISTS expenses(
+    id INTEGER PRIMARY KEY ,
+    title TEXT NOT NULL,
+    price FLOAT NOT NULL,
+    category TEXT NOT NULL,
+    spent_on TEXT NOT NULL)
+    """,
+    # 2: index on the date: the list page sorts by date, and monthly reports will filter by it
+    "CREATE INDEX IF NOT EXISTS idx_expenses_spent_on ON expenses(spent_on)",
+]
 
-""")
-# commits for the database, if we dont do it, the data will not be attached to the database.
-conn.commit()
-#close the connection between database and python app
-conn.close()
+# in a function so tests can run the migrations again on a fresh test database.
+def run_migrations():
+    conn = get_conn()
+    done = conn.execute("PRAGMA user_version").fetchone()[0]
+    for number, sql in enumerate(MIGRATIONS[done:], start=done + 1):
+        conn.execute(sql)
+        conn.execute(f"PRAGMA user_version = {number}")  # number comes from our own list, not from a user
+    # commits for the database, if we dont do it, the data will not be attached to the database.
+    conn.commit()
+    #close the connection between database and python app
+    conn.close()
+
+
+run_migrations()
+
+
+# The rules for one expense, written once and used by the add and edit routes (and later by the JSON API).
+# FastAPI checks every submitted form against these rules before our function runs;
+# if any rule fails, it answers 422 with the reason and our code never sees the bad data.
+class ExpenseIn(BaseModel):
+    title: str = Field(max_length=100, pattern=r"\S")    # \S = must contain at least one non-space character
+    price: float = Field(gt=0, allow_inf_nan=False)       # greater than 0; rejects "inf" and "nan"
+    category: str = Field(max_length=50, pattern=r"\S")
+    spent_on: date                                        # must be a real YYYY-MM-DD date (2026-02-30 fails)
 
 
 #creates templet engine and tells which folder holds the html file.
@@ -52,10 +87,12 @@ def about():
     return  "<h1>About</h1><p>This app tracks my spending.</p>"
 
 # this function takes an input form the user and add it into the Database.
+# Annotated[ExpenseIn, Form()] = "build an ExpenseIn from the form fields with the same names".
 @app.post("/expenses/add")
-def add_expense(title:str = Form(), price:float = Form(), category:str = Form(), spent_on:str = Form()):
+def add_expense(expense: Annotated[ExpenseIn, Form()]):
     conn = get_conn()
-    conn.execute("INSERT INTO expenses (title, price, category, spent_on) VALUES (?, ?, ?, ?)", (title, price, category, spent_on))
+    conn.execute("INSERT INTO expenses (title, price, category, spent_on) VALUES (?, ?, ?, ?)",
+                 (expense.title, expense.price, expense.category, expense.spent_on.isoformat()))
     conn.commit()
     conn.close()
     return RedirectResponse("/expenses", status_code=303)
@@ -63,9 +100,12 @@ def add_expense(title:str = Form(), price:float = Form(), category:str = Form(),
 @app.post("/expenses/{expense_id}/delete")
 def delete_expenses(expense_id: int):
     conn = get_conn()
-    conn.execute("DELETE FROM expenses WHERE id = ?",(expense_id, ))
+    cursor = conn.execute("DELETE FROM expenses WHERE id = ?",(expense_id, ))
     conn.commit()
     conn.close()
+    # rowcount = how many rows the DELETE removed; 0 means that id did not exist
+    if cursor.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Expense not found")
     return RedirectResponse("/expenses", status_code=303)
 
 @app.get("/expenses/{expense_id}/edit")
@@ -73,13 +113,19 @@ def edit_page(request: Request, expense_id: int):
     conn = get_conn()
     row = conn.execute("SELECT * FROM expenses WHERE id = ?", (expense_id, )).fetchone()
     conn.close()
+    # fetchone() gives None when no row matches
+    if row is None:
+        raise HTTPException(status_code=404, detail="Expense not found")
     return templets.TemplateResponse(request, "edit.html", {"expense": row})
 
 @app.post("/expenses/{expense_id}/edit")
-def save_edited_expense( expense_id:int, title:str = Form(), price:float = Form(), category:str = Form(), spent_on:str = Form()):
+def save_edited_expense(expense_id: int, expense: Annotated[ExpenseIn, Form()]):
     conn = get_conn()
-    conn.execute("UPDATE expenses SET title = ?, price = ?, category = ?, spent_on = ? WHERE id = ?", (title, price, category, spent_on, expense_id))
+    cursor = conn.execute("UPDATE expenses SET title = ?, price = ?, category = ?, spent_on = ? WHERE id = ?",
+                          (expense.title, expense.price, expense.category, expense.spent_on.isoformat(), expense_id))
     conn.commit()
     conn.close()
+    if cursor.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Expense not found")
     return RedirectResponse("/expenses", status_code=303)
 
