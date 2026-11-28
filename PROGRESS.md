@@ -11,12 +11,12 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F3 | Filter and search | Done, committed 2026-11-28 |
 | F4 | Monthly summary | Done, committed 2026-11-28 |
 | F5 | Budgets | Done, committed 2026-11-28 |
-| F6 | JSON API and charts | Not started |
+| F6 | JSON API and charts | Done, committed 2026-11-28 |
 | F7 | Styling and layout | Not started |
 | F8 | Deployment | Not started |
 
 ## Next step
-F6 JSON API (`/api/expenses` CRUD, `/api/reports/monthly`) and Chart.js charts on the reports page.
+F7 styling and layout (`base.html` all pages extend, CSS framework from CDN, phone-width check). Open question: Pico.css or other.
 
 ## Open questions
 - Where the project lives and how machines share it (home server setup in progress, 2026-11-27).
@@ -41,3 +41,7 @@ F6 JSON API (`/api/expenses` CRUD, `/api/reports/monthly`) and Chart.js charts o
 - **2026-11-28 (Linux):** F5 built: `budgets` table (migration 10, `ON DELETE CASCADE` so deleting a category
   drops its budget), `GET /budgets` page, `POST /budgets/{category_id}` (upsert; blank limit removes it).
   Report lists every category with spending or a budget, shows the limit and flags "Over budget". Real DB at version 10.
+- **2026-11-28 (Linux):** F6 built: `/api/expenses` (GET list with F3 filters, GET one, POST 201, PUT, DELETE 204),
+  `/api/reports/monthly`; Pydantic `ExpenseOut`, `MonthlyReport`. Shared helpers `expense_filters` (Depends),
+  `query_expenses`, `monthly_report`, `shift_month`. 409 errors are now JSON. Reports page draws a doughnut
+  (by category) and a bar chart (last 6 months) with Chart.js via `fetch`; checked in headless Firefox.

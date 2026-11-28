@@ -3,8 +3,8 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
-from fastapi import Form, Query
-from fastapi.responses import RedirectResponse, PlainTextResponse
+from fastapi import Form, Query, Depends, Response
+from fastapi.responses import RedirectResponse, JSONResponse
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from datetime import date
@@ -101,6 +101,31 @@ class ExpenseIn(BaseModel):
     spent_on: date                                        # must be a real YYYY-MM-DD date (2026-02-30 fails)
 
 
+# What the JSON API sends back (F6). Separate from ExpenseIn so old rows never fail the input rules on the way out.
+class ExpenseOut(BaseModel):
+    id: int
+    title: str
+    price: float
+    category_id: int
+    category: str
+    spent_on: date
+
+
+class CategoryTotal(BaseModel):
+    name: str
+    n: int
+    total: float
+    monthly_limit: float | None
+
+
+class MonthlyReport(BaseModel):
+    month: str
+    prev_month: str
+    next_month: str
+    total: float
+    categories: list[CategoryTotal]
+
+
 #creates templet engine and tells which folder holds the html file.
 templets = Jinja2Templates(directory="templets")
 
@@ -109,48 +134,63 @@ templets = Jinja2Templates(directory="templets")
 # deleting a category that still has expenses. Answer 409 (conflict) instead of crashing with 500.
 @app.exception_handler(sqlite3.IntegrityError)
 def integrity_error(request: Request, exc: sqlite3.IntegrityError):
-    return PlainTextResponse(f"Not saved: {exc}", status_code=409)
+    return JSONResponse({"detail": f"Not saved: {exc}"}, status_code=409)
 
 
 def get_categories(conn):
     return conn.execute("SELECT * FROM categories ORDER BY name").fetchall()
 
-# it tells the app to fill the index.html with data from expenses and send back the html and this happen when the broweser send a GET request
 # Optional filters from the URL, e.g. /expenses?category=1&from=2026-11-01&to=2026-11-30&q=pizza
 # Empty values (a blank field in the filter form) mean "no filter". "from" is a Python keyword, hence the alias.
-@app.get("/expenses", response_class=HTMLResponse)
-def home(request: Request, category: str = "", from_: Annotated[str, Query(alias="from")] = "",
-         to: str = "", q: str = ""):
+# Shared by the HTML list page and GET /api/expenses through Depends.
+def expense_filters(category: str = "", from_: Annotated[str, Query(alias="from")] = "", to: str = "", q: str = ""):
+    return {"category": category, "from": from_, "to": to, "q": q}
+
+
+def query_expenses(conn, filters, expense_id=None):
     # each condition is our own fixed text; user values only go in through ? placeholders
     where, params = [], []
-    if category:
-        where.append("e.category_id = ?"); params.append(category)
-    if from_:
-        where.append("e.spent_on >= ?"); params.append(from_)  # YYYY-MM-DD text sorts like a date
-    if to:
-        where.append("e.spent_on <= ?"); params.append(to)
-    if q:
-        where.append("e.title LIKE ?"); params.append(f"%{q}%")  # LIKE ignores upper/lower case
+    if expense_id is not None:
+        where.append("e.id = ?"); params.append(expense_id)
+    if filters.get("category"):
+        where.append("e.category_id = ?"); params.append(filters["category"])
+    if filters.get("from"):
+        where.append("e.spent_on >= ?"); params.append(filters["from"])  # YYYY-MM-DD text sorts like a date
+    if filters.get("to"):
+        where.append("e.spent_on <= ?"); params.append(filters["to"])
+    if filters.get("q"):
+        where.append("e.title LIKE ?"); params.append(f"%{filters['q']}%")  # LIKE ignores upper/lower case
     sql = "SELECT e.*, c.name AS category FROM expenses e JOIN categories c ON c.id = e.category_id"
     if where:
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY e.spent_on DESC"
+    return [dict(r) for r in conn.execute(sql, params)]
+
+
+# it tells the app to fill the index.html with data from expenses and send back the html and this happen when the broweser send a GET request
+@app.get("/expenses", response_class=HTMLResponse)
+def home(request: Request, filters: Annotated[dict, Depends(expense_filters)]):
     conn = get_conn()
-    rows = conn.execute(sql, params).fetchall()
+    rows = query_expenses(conn, filters)
     categories = get_categories(conn)
     conn.close()
-    filters = {"category": category, "from": from_, "to": to, "q": q}
     return templets.TemplateResponse(request, "index.html",
                                      {"expenses": rows, "categories": categories, "filters": filters})
 
-# Monthly summary: total and per-category totals for one month, e.g. /reports?month=2026-11 (default: this month).
-@app.get("/reports", response_class=HTMLResponse)
-def reports(request: Request, month: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None):
+
+MonthParam = Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")]
+
+
+def shift_month(month, n):
+    """shift_month("2026-01", -1) == "2025-12"."""
+    y, m = divmod(int(month[:4]) * 12 + int(month[5:]) - 1 + n, 12)
+    return f"{y}-{m + 1:02d}"
+
+
+def monthly_report(month):
     if month is None:
         month = date.today().strftime("%Y-%m")
-    year, m = int(month[:4]), int(month[5:])
-    prev_month = f"{year - (m == 1)}-{(m - 2) % 12 + 1:02d}"
-    next_month = f"{year + (m == 12)}-{m % 12 + 1:02d}"
+    next_month = shift_month(month, 1)
     conn = get_conn()
     # every category that has spending this month or a budget; a date range (not LIKE '2026-11%')
     # so SQLite can use the index on spent_on
@@ -163,9 +203,18 @@ def reports(request: Request, month: Annotated[str | None, Query(pattern=r"^\d{4
         WHERE s.total IS NOT NULL OR b.monthly_limit IS NOT NULL
         ORDER BY total DESC, c.name""", (f"{month}-01", f"{next_month}-01")).fetchall()
     conn.close()
-    total = round(sum(r["total"] for r in rows), 2)
-    return templets.TemplateResponse(request, "reports.html", {
-        "month": month, "prev_month": prev_month, "next_month": next_month, "rows": rows, "total": total})
+    categories = [dict(r) for r in rows]
+    return {"month": month, "prev_month": shift_month(month, -1), "next_month": next_month,
+            "total": round(sum(c["total"] for c in categories), 2), "categories": categories}
+
+
+# Monthly summary: total and per-category totals for one month, e.g. /reports?month=2026-11 (default: this month).
+# The two charts on the page fetch their numbers from /api/reports/monthly.
+@app.get("/reports", response_class=HTMLResponse)
+def reports(request: Request, month: MonthParam = None):
+    report = monthly_report(month)
+    last_6 = [shift_month(report["month"], n) for n in range(-5, 1)]
+    return templets.TemplateResponse(request, "reports.html", {**report, "last_6": last_6})
 
 #return a fixed html page about the idea of the app
 @app.get("/about", response_class=HTMLResponse)
@@ -260,3 +309,59 @@ def save_budget(category_id: int,
                          (category_id, monthly_limit))
         conn.commit()
     return RedirectResponse("/budgets", status_code=303)
+
+
+# ---------- JSON API (F6): same data and rules as the HTML pages; listed at /docs ----------
+
+def get_expense_or_404(conn, expense_id):
+    rows = query_expenses(conn, {}, expense_id)
+    if not rows:
+        raise HTTPException(status_code=404, detail="Expense not found")
+    return rows[0]
+
+
+@app.get("/api/expenses", response_model=list[ExpenseOut])
+def api_list_expenses(filters: Annotated[dict, Depends(expense_filters)]):
+    with closing(get_conn()) as conn:
+        return query_expenses(conn, filters)
+
+
+@app.get("/api/expenses/{expense_id}", response_model=ExpenseOut)
+def api_get_expense(expense_id: int):
+    with closing(get_conn()) as conn:
+        return get_expense_or_404(conn, expense_id)
+
+
+@app.post("/api/expenses", response_model=ExpenseOut, status_code=201)
+def api_create_expense(expense: ExpenseIn):
+    with closing(get_conn()) as conn:
+        cursor = conn.execute("INSERT INTO expenses (title, price, category_id, spent_on) VALUES (?, ?, ?, ?)",
+                              (expense.title, expense.price, expense.category_id, expense.spent_on.isoformat()))
+        conn.commit()
+        return get_expense_or_404(conn, cursor.lastrowid)
+
+
+@app.put("/api/expenses/{expense_id}", response_model=ExpenseOut)
+def api_update_expense(expense_id: int, expense: ExpenseIn):
+    with closing(get_conn()) as conn:
+        cursor = conn.execute("UPDATE expenses SET title = ?, price = ?, category_id = ?, spent_on = ? WHERE id = ?",
+                              (expense.title, expense.price, expense.category_id, expense.spent_on.isoformat(), expense_id))
+        conn.commit()
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Expense not found")
+        return get_expense_or_404(conn, expense_id)
+
+
+@app.delete("/api/expenses/{expense_id}", status_code=204)
+def api_delete_expense(expense_id: int):
+    with closing(get_conn()) as conn:
+        cursor = conn.execute("DELETE FROM expenses WHERE id = ?", (expense_id,))
+        conn.commit()
+    if cursor.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Expense not found")
+    return Response(status_code=204)
+
+
+@app.get("/api/reports/monthly", response_model=MonthlyReport)
+def api_monthly_report(month: MonthParam = None):
+    return monthly_report(month)

@@ -261,3 +261,71 @@ def test_delete_category_removes_its_budget(client):
     client.post("/categories/add", data={"name": "food"})
     client.post("/budgets/1", data={"monthly_limit": "10"})
     assert client.post("/categories/1/delete").status_code == 303
+
+
+# --- F6: JSON API ---
+
+API_VALID = {"title": "Pizza", "price": 12.5, "category_id": 1, "spent_on": "2026-11-20"}
+
+
+def api_add(client, **changes):
+    client.post("/categories/add", data={"name": "food"})
+    return client.post("/api/expenses", json={**API_VALID, **changes})
+
+
+def test_api_create_and_get(client):
+    response = api_add(client)
+    assert response.status_code == 201
+    expected = {"id": 1, "title": "Pizza", "price": 12.5, "category_id": 1, "category": "food", "spent_on": "2026-11-20"}
+    assert response.json() == expected
+    assert client.get("/api/expenses/1").json() == expected
+    assert client.get("/api/expenses/999").status_code == 404
+
+
+def test_api_list_uses_filters(client):
+    api_add(client)
+    api_add(client, title="Salad", spent_on="2026-10-01")
+    assert [e["title"] for e in client.get("/api/expenses").json()] == ["Pizza", "Salad"]  # newest first
+    assert [e["title"] for e in client.get("/api/expenses?from=2026-11-01&q=piz").json()] == ["Pizza"]
+
+
+def test_api_update(client):
+    api_add(client)
+    response = client.put("/api/expenses/1", json={**API_VALID, "title": "Burger"})
+    assert response.status_code == 200 and response.json()["title"] == "Burger"
+    assert client.put("/api/expenses/999", json=API_VALID).status_code == 404
+
+
+def test_api_delete(client):
+    api_add(client)
+    assert client.delete("/api/expenses/1").status_code == 204
+    assert client.delete("/api/expenses/1").status_code == 404
+
+
+def test_api_validation(client):
+    assert api_add(client, price=-1).status_code == 422
+    assert api_add(client, spent_on="2026-02-30").status_code == 422
+    assert api_add(client, category_id=99).status_code == 409
+    assert client.get("/api/expenses").json() == []
+
+
+def test_api_monthly_report(client):
+    api_add(client)
+    api_add(client, price=7.5, spent_on="2026-11-02")
+    client.post("/budgets/1", data={"monthly_limit": "15"})
+    assert client.get("/api/reports/monthly?month=2026-11").json() == {
+        "month": "2026-11", "prev_month": "2026-10", "next_month": "2026-12", "total": 20.0,
+        "categories": [{"name": "food", "n": 2, "total": 20.0, "monthly_limit": 15.0}],
+    }
+    assert client.get("/api/reports/monthly?month=nope").status_code == 422
+
+
+def test_docs_list_every_endpoint(client):
+    paths = client.get("/openapi.json").json()["paths"]
+    assert {"/api/expenses", "/api/expenses/{expense_id}", "/api/reports/monthly"} <= set(paths)
+
+
+def test_reports_page_has_charts(client):
+    page = client.get("/reports?month=2026-11").text
+    assert 'id="by-category"' in page and 'id="by-month"' in page
+    assert '["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]' in page
