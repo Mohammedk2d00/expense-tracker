@@ -1,0 +1,21 @@
+<h1>Monthly budgets</h1>
+<p><a href="/expenses">Expenses</a> | <a href="/reports">Monthly report</a></p>
+
+{% if rows %}
+<table>
+  <tr><th>Category</th><th>Monthly limit (blank = no budget)</th></tr>
+  {% for r in rows %}
+  <tr>
+    <td>{{r.name}}</td>
+    <td>
+      <form method="post" action="/budgets/{{r.id}}">
+        <input type="number" name="monthly_limit" step="0.01" min="0.01" value="{{ r.monthly_limit if r.monthly_limit is not none else '' }}">
+        <button>Save</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>No categories yet. Add one on the <a href="/expenses">expenses page</a>.</p>
+{% endif %}

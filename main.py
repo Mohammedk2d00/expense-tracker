@@ -66,6 +66,13 @@ MIGRATIONS = [
     "DROP TABLE expenses",
     "ALTER TABLE expenses_new RENAME TO expenses",
     "CREATE INDEX idx_expenses_spent_on ON expenses(spent_on)",
+    # 10 (F5): one monthly limit per category; deleting a category deletes its budget too (CASCADE)
+    """
+    CREATE TABLE budgets(
+    id INTEGER PRIMARY KEY,
+    category_id INTEGER NOT NULL UNIQUE REFERENCES categories(id) ON DELETE CASCADE,
+    monthly_limit REAL NOT NULL)
+    """,
 ]
 
 # in a function so tests can run the migrations again on a fresh test database.
@@ -145,12 +152,16 @@ def reports(request: Request, month: Annotated[str | None, Query(pattern=r"^\d{4
     prev_month = f"{year - (m == 1)}-{(m - 2) % 12 + 1:02d}"
     next_month = f"{year + (m == 12)}-{m % 12 + 1:02d}"
     conn = get_conn()
-    # a date range (not LIKE '2026-11%') so SQLite can use the index on spent_on
+    # every category that has spending this month or a budget; a date range (not LIKE '2026-11%')
+    # so SQLite can use the index on spent_on
     rows = conn.execute("""
-        SELECT c.name, COUNT(*) AS n, ROUND(SUM(e.price), 2) AS total
-        FROM expenses e JOIN categories c ON c.id = e.category_id
-        WHERE e.spent_on >= ? AND e.spent_on < ?
-        GROUP BY c.id ORDER BY total DESC""", (f"{month}-01", f"{next_month}-01")).fetchall()
+        SELECT c.name, COALESCE(s.n, 0) AS n, COALESCE(s.total, 0) AS total, b.monthly_limit
+        FROM categories c
+        LEFT JOIN (SELECT category_id, COUNT(*) AS n, ROUND(SUM(price), 2) AS total FROM expenses
+                   WHERE spent_on >= ? AND spent_on < ? GROUP BY category_id) s ON s.category_id = c.id
+        LEFT JOIN budgets b ON b.category_id = c.id
+        WHERE s.total IS NOT NULL OR b.monthly_limit IS NOT NULL
+        ORDER BY total DESC, c.name""", (f"{month}-01", f"{next_month}-01")).fetchall()
     conn.close()
     total = round(sum(r["total"] for r in rows), 2)
     return templets.TemplateResponse(request, "reports.html", {
@@ -225,3 +236,27 @@ def delete_category(category_id: int):
     if cursor.rowcount == 0:
         raise HTTPException(status_code=404, detail="Category not found")
     return RedirectResponse("/expenses", status_code=303)
+
+
+@app.get("/budgets", response_class=HTMLResponse)
+def budgets_page(request: Request):
+    conn = get_conn()
+    rows = conn.execute("""SELECT c.id, c.name, b.monthly_limit FROM categories c
+                           LEFT JOIN budgets b ON b.category_id = c.id ORDER BY c.name""").fetchall()
+    conn.close()
+    return templets.TemplateResponse(request, "budgets.html", {"rows": rows})
+
+
+# set or change a category's limit; a blank limit removes the budget
+@app.post("/budgets/{category_id}")
+def save_budget(category_id: int,
+                monthly_limit: Annotated[float | None, Form(gt=0, allow_inf_nan=False)] = None):
+    with closing(get_conn()) as conn:
+        if monthly_limit is None:
+            conn.execute("DELETE FROM budgets WHERE category_id = ?", (category_id,))
+        else:
+            conn.execute("""INSERT INTO budgets (category_id, monthly_limit) VALUES (?, ?)
+                            ON CONFLICT(category_id) DO UPDATE SET monthly_limit = excluded.monthly_limit""",
+                         (category_id, monthly_limit))
+        conn.commit()
+    return RedirectResponse("/budgets", status_code=303)

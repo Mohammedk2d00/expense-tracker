@@ -2,15 +2,16 @@
 <p>
   <a href="/reports?month={{prev_month}}">&larr; {{prev_month}}</a> |
   <a href="/reports?month={{next_month}}">{{next_month}} &rarr;</a> |
-  <a href="/expenses">Expenses</a>
+  <a href="/expenses">Expenses</a> |
+  <a href="/budgets">Budgets</a>
 </p>
 <p>Total spent: ${{ "%.2f"|format(total) }}</p>
 
 {% if rows %}
 <table>
-  <tr><th>Category</th><th>Expenses</th><th>Total</th></tr>
+  <tr><th>Category</th><th>Expenses</th><th>Total</th><th>Limit</th><th></th></tr>
   {% for r in rows %}
-  <tr><td>{{r.name}}</td><td>{{r.n}}</td><td>${{ "%.2f"|format(r.total) }}</td></tr>
+  <tr><td>{{r.name}}</td><td>{{r.n}}</td><td>${{ "%.2f"|format(r.total) }}</td><td>{% if r.monthly_limit is not none %}${{ "%.2f"|format(r.monthly_limit) }}{% else %}-{% endif %}</td><td>{% if r.monthly_limit is not none and r.total > r.monthly_limit %}<strong class="over-budget">Over budget</strong>{% endif %}</td></tr>
   {% endfor %}
 </table>
 {% else %}

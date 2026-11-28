@@ -221,3 +221,43 @@ def test_report_defaults_to_this_month(client):
 def test_report_rejects_bad_month(client):
     for bad in ["2026-13", "2026-1", "abc"]:
         assert client.get(f"/reports?month={bad}").status_code == 422, bad
+
+
+# --- F5: budgets ---
+
+def test_over_budget_flagged(client):
+    client.post("/categories/add", data={"name": "food"})
+    client.post("/categories/add", data={"name": "transport"})
+    client.post("/categories/add", data={"name": "rent"})
+    assert client.post("/budgets/1", data={"monthly_limit": "10"}).status_code == 303
+    client.post("/budgets/2", data={"monthly_limit": "50"})
+    client.post("/budgets/3", data={"monthly_limit": "500"})
+    client.post("/expenses/add", data={"title": "Pizza", "price": "12", "category_id": "1", "spent_on": "2026-11-05"})
+    client.post("/expenses/add", data={"title": "Bus", "price": "2", "category_id": "2", "spent_on": "2026-11-05"})
+    page = client.get("/reports?month=2026-11").text
+    rows = {line.split("</td>")[0].split("<td>")[-1]: line for line in page.splitlines() if "<td>" in line}
+    assert "Over budget" in rows["food"]               # 12 > 10
+    assert "Over budget" not in rows["transport"]      # 2 <= 50
+    assert "$0.00</td><td>$500.00" in rows["rent"]     # budget shown even with no spending
+
+
+def test_budget_update_and_remove(client):
+    client.post("/categories/add", data={"name": "food"})
+    client.post("/budgets/1", data={"monthly_limit": "10"})
+    client.post("/budgets/1", data={"monthly_limit": "25"})   # second save updates, not duplicates
+    assert 'value="25.0"' in client.get("/budgets").text
+    client.post("/budgets/1", data={"monthly_limit": ""})     # blank removes
+    assert 'value=""' in client.get("/budgets").text
+
+
+def test_budget_rejects_bad_input(client):
+    client.post("/categories/add", data={"name": "food"})
+    for bad in ["0", "-5", "abc", "inf"]:
+        assert client.post("/budgets/1", data={"monthly_limit": bad}).status_code == 422, bad
+    assert client.post("/budgets/99", data={"monthly_limit": "10"}).status_code == 409  # unknown category
+
+
+def test_delete_category_removes_its_budget(client):
+    client.post("/categories/add", data={"name": "food"})
+    client.post("/budgets/1", data={"monthly_limit": "10"})
+    assert client.post("/categories/1/delete").status_code == 303
