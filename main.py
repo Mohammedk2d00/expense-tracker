@@ -5,6 +5,7 @@ from fastapi import Query, Depends, Response
 from fastapi.responses import JSONResponse
 from fastapi import HTTPException
 from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.gzip import GZipMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from pathlib import Path
 from pydantic import BaseModel, Field
@@ -31,6 +32,8 @@ def get_conn():
     conn.row_factory = sqlite3.Row
     # SQLite ignores foreign keys unless every connection turns them on
     conn.execute("PRAGMA foreign_keys = ON")
+    # with WAL (switched on in run_migrations), NORMAL is crash-safe and avoids a disk flush on every save
+    conn.execute("PRAGMA synchronous = NORMAL")
     return conn 
 
 
@@ -251,6 +254,10 @@ MIGRATIONS = [
     "ALTER TABLE goals ADD COLUMN target_minor INTEGER NOT NULL DEFAULT 0",
     "UPDATE goals SET target_minor = CAST(ROUND(target * CASE currency WHEN 'USD' THEN 100 ELSE 1 END) AS INTEGER)",
     "ALTER TABLE goals DROP COLUMN target",
+    # 57-58: indexes for lookups that scanned whole tables: expenses by category (goal progress, "category still in
+    # use?" checks) and the sign-in activity list per person
+    "CREATE INDEX idx_expenses_category ON expenses(category_id)",
+    "CREATE INDEX idx_auth_events_user ON auth_events(user_id, id)",
 ]
 
 # in a function so tests can run the migrations again on a fresh test database.
@@ -271,6 +278,9 @@ def run_migrations():
         raise RuntimeError(f"Migration left rows pointing at missing rows, nothing was changed: {broken[:5]}")
     # commits for the database, if we dont do it, the data will not be attached to the database.
     conn.commit()
+    # WAL mode: readers keep reading while someone saves (the default mode blocks them). It is stored in the
+    # database file, so this only does work the first time.
+    conn.execute("PRAGMA journal_mode = WAL")
     #close the connection between database and python app
     conn.close()
 
@@ -1092,11 +1102,32 @@ class SPAStaticFiles(StaticFiles):
     so a refresh on /reports or /expenses/3/edit still loads the app and React Router shows the page."""
     async def get_response(self, path, scope):
         try:
-            return await super().get_response(path, scope)
+            response = await super().get_response(path, scope)
         except StarletteHTTPException as exc:
             if exc.status_code != 404 or path.startswith("api"):
                 raise
-            return await super().get_response("index.html", scope)
+            response = await super().get_response("index.html", scope)
+            path = "index.html"
+        # Vite puts a content hash in every file name under assets/, so those can be cached for a year;
+        # the page itself must always be re-checked so a new build is picked up straight away.
+        response.headers["Cache-Control"] = ("public, max-age=31536000, immutable" if path.startswith("assets/")
+                                             else "no-cache")
+        return response
+
+
+class CompressPagesOnly:
+    """gzip for the page and its files, never for /api: API answers can hold secrets (e.g. the 2FA set-up key),
+    and compressing secrets next to attacker-chosen text can leak them through the size (the BREACH attack)."""
+    def __init__(self, app):
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=1000)
+
+    async def __call__(self, scope, receive, send):
+        api = scope["type"] == "http" and scope["path"].startswith("/api/")
+        await (self.app if api else self.gzip)(scope, receive, send)
+
+
+app.add_middleware(CompressPagesOnly)
 
 
 FRONTEND_DIST = Path(__file__).parent / "frontend" / "dist"

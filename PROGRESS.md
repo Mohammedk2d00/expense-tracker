@@ -105,3 +105,7 @@ Every PRD feature is done. Left: CSV export (stretch). Optional: move the browse
   Funnel host. App now at the root (`BASE_PATH` empty) with a `__Host-session` cookie; 1 MB body limit moved into the app;
   old path-prefix address redirects. Verified through the public Funnel relay in a real browser (sign-in screen, Origin
   check, redirect, no CSP errors). 80 tests. Everyone had to sign in again (cookie renamed).
+- **2026-11-29 (Linux):** improvement 4/6, quick wins: SQLite WAL + synchronous=NORMAL; indexes on expenses(category_id)
+  and auth_events(user_id, id) (migrations 57-58); gzip for the page and its files only (never /api: BREACH);
+  `assets/*` cached for a year (hashed names), page `no-cache`. JS over the wire 483 KB -> 154 KB, CSS 14 -> 3.8 KB.
+  84 tests; live DB at version 58 in WAL mode; backup verified after the switch.
