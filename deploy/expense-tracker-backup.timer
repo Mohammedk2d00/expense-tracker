@@ -1,0 +1,11 @@
+# Nightly at 03:30; Persistent= runs a missed backup after the server was off.
+[Unit]
+Description=Nightly Expense Tracker backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

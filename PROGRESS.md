@@ -94,3 +94,8 @@ Every PRD feature is done. Left: CSV export (stretch). Optional: move the browse
   `target_minor` (cents for USD, dinars for IQD; migrations 45-56 drop the REAL columns). API still speaks normal
   amounts (exact `Decimal` in, too many decimals -> 422). Same-currency sums exact; conversions rounded once.
   79 tests; live totals checked identical before/after on a copy (26 figure sets). Backup: `...pre-minor-units.db`.
+- **2026-11-29 (Linux):** improvement 2/6, backups: `deploy/backup.sh` (SQLite online backup + integrity check, zstd,
+  gpg AES-256, 14 days local, Nextcloud WebDAV weekday + monthly files), `restore.sh`, `backup-setup.sh` (asks for the
+  Nextcloud app password, makes the passphrase, installs the 03:30 timer). Tested: identical restore, wrong passphrase
+  refused, upload against a fake WebDAV server, run under the systemd sandbox. **Owner still has to run
+  `bash deploy/backup-setup.sh` and install the Nextcloud desktop client on Windows.**

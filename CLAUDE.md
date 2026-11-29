@@ -57,6 +57,9 @@ fastapi run main.py                  # app + API on http://127.0.0.1:8000
 - Behind a reverse proxy (Caddy snippet: `deploy/expenses.caddy`) at a path prefix (`/expenses`), as a sandboxed systemd
   service rendered from `deploy/expense-tracker.service.in` by `sudo ... bash deploy/install.sh` (see its header).
 - **Real data:** `~/.local/share/expense-tracker/tracker.db` (not the `tracker.db` in this folder).
+- **Backups:** `deploy/backup.sh` (nightly timer `expense-tracker-backup`, set up by `deploy/backup-setup.sh`;
+  settings + Nextcloud app password in `~/.config/expense-tracker/backup.env`, passphrase in `backup.passphrase`,
+  both 600, never in the repo). Restore with `deploy/restore.sh`.
 - Accounts: the first account is the **admin** (2FA required). The admin creates other people on the Settings page
   (no public sign-up); for them 2FA is optional. **Every person's data is private**: categories, expenses and income
   carry `user_id`, budgets belong to a category. Every query must filter by the signed-in user (`CurrentUser`);

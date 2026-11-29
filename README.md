@@ -72,6 +72,13 @@ The session cookie is `Secure`, so sign in over `https://` or `http://localhost`
 
 Accounts on the server: `python manage.py create-user | reset-password <user> | reset-2fa <user> | sign-out-all | unlock`.
 
+### Backups
+
+`bash deploy/backup-setup.sh` sets up a nightly encrypted backup (systemd timer, 03:30): a consistent SQLite snapshot,
+integrity-checked, compressed with zstd and encrypted with gpg (AES-256) using a passphrase only you keep. It keeps 14
+days locally and uploads to Nextcloud over WebDAV (a rolling file per weekday plus one per month), from where the
+Nextcloud desktop app can sync it to another computer. Restore: `bash deploy/restore.sh <backup file> <new.db>`.
+
 ## Project layout
 
 ```

@@ -1,0 +1,25 @@
+# Runs deploy/backup.sh once (started by expense-tracker-backup.timer). Rendered by deploy/backup-setup.sh.
+[Unit]
+Description=Expense Tracker encrypted backup
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Environment=HOME=@HOME@ BACKUP_ENV=@ENV_FILE@
+ExecStart=/usr/bin/bash @APP_DIR@/deploy/backup.sh
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=@DATA_DIR@
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+UMask=0077
