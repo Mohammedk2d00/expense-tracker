@@ -3,6 +3,8 @@
 The free sources publish the official rate once a day, so we ask at most once an hour and keep the answer in the
 database (one row). If every source is down we keep using the last rate we got; if we never got one, a fallback.
 """
+import sqlite3
+import threading
 import time
 from decimal import Decimal
 from email.utils import parsedate_to_datetime
@@ -37,23 +39,64 @@ def fetch_live():
     return None
 
 
-def live_rate(conn) -> dict:
-    """{"rate", "source", "as_of"}: the cached rate, refreshed when it is more than an hour old."""
+def refresh(conn, row=None) -> dict | None:
+    """Ask the sources now and save the answer. If they are all down, keep the old rate and retry in 5 minutes."""
     now = int(time.time())
+    fresh = fetch_live()
+    if fresh:
+        conn.execute("""INSERT INTO exchange_rate (id, iqd_per_usd, source, as_of, fetched_at) VALUES (1, ?, ?, ?, ?)
+                        ON CONFLICT(id) DO UPDATE SET iqd_per_usd = excluded.iqd_per_usd, source = excluded.source,
+                        as_of = excluded.as_of, fetched_at = excluded.fetched_at""", (*fresh, now))
+        conn.commit()
+        return {"rate": fresh[0], "source": fresh[1], "as_of": fresh[2]}
+    if row is not None:
+        conn.execute("UPDATE exchange_rate SET fetched_at = ? WHERE id = 1", (now - REFRESH_SECONDS + RETRY_SECONDS,))
+        conn.commit()
+    return None
+
+
+_refresh_lock = threading.Lock()
+_refresher: threading.Thread | None = None  # the running background refresh, if any (tests wait on it)
+
+
+def _refresh_in_background(db_file: str) -> None:
+    """Refresh on a separate thread with its own connection, so no request waits for the rate sources."""
+    global _refresher
+    if not _refresh_lock.acquire(blocking=False):
+        return  # one refresh at a time
+
+    def run():
+        try:
+            conn = sqlite3.connect(db_file)
+            conn.row_factory = sqlite3.Row
+            try:
+                row = conn.execute("SELECT fetched_at FROM exchange_rate WHERE id = 1").fetchone()
+                if row is None or int(time.time()) - row["fetched_at"] >= REFRESH_SECONDS:  # nobody beat us to it
+                    refresh(conn, row)
+            finally:
+                conn.close()
+        finally:
+            _refresh_lock.release()
+
+    _refresher = threading.Thread(target=run, name="rate-refresh", daemon=True)
+    _refresher.start()
+
+
+def live_rate(conn) -> dict:
+    """{"rate", "source", "as_of"}: always the saved rate, straight away. When it is more than an hour old, a
+    background refresh starts; only the very first time (nothing saved yet) does the request wait for the sources."""
     row = conn.execute("SELECT iqd_per_usd, source, as_of, fetched_at FROM exchange_rate WHERE id = 1").fetchone()
-    if row is None or now - row["fetched_at"] >= REFRESH_SECONDS:
-        fresh = fetch_live()
-        if fresh:
-            conn.execute("""INSERT INTO exchange_rate (id, iqd_per_usd, source, as_of, fetched_at) VALUES (1, ?, ?, ?, ?)
-                            ON CONFLICT(id) DO UPDATE SET iqd_per_usd = excluded.iqd_per_usd, source = excluded.source,
-                            as_of = excluded.as_of, fetched_at = excluded.fetched_at""", (*fresh, now))
-            conn.commit()
-            return {"rate": fresh[0], "source": fresh[1], "as_of": fresh[2]}
-        if row is not None:  # sources down: keep the last good rate, retry a bit later
-            conn.execute("UPDATE exchange_rate SET fetched_at = ? WHERE id = 1", (now - REFRESH_SECONDS + RETRY_SECONDS,))
-            conn.commit()
     if row is None:
-        return {"rate": FALLBACK_RATE, "source": "fallback (no source reachable yet)", "as_of": ""}
+        fresh = refresh(conn)
+        return fresh or {"rate": FALLBACK_RATE, "source": "fallback (no source reachable yet)", "as_of": ""}
+    if int(time.time()) - row["fetched_at"] >= REFRESH_SECONDS:
+        db_file = conn.execute("PRAGMA database_list").fetchone()[2]
+        if db_file:
+            _refresh_in_background(db_file)
+        else:  # in-memory database: no second connection possible
+            fresh = refresh(conn, row)
+            if fresh:
+                return fresh
     return {"rate": row["iqd_per_usd"], "source": row["source"], "as_of": row["as_of"]}
 
 

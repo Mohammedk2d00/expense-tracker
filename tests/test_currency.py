@@ -140,8 +140,10 @@ def test_live_rate_is_cached_for_an_hour(anon, monkeypatch):
         assert rates.live_rate(conn)["rate"] == 1400
         assert len(calls) == 1                                   # second call used the saved rate
         conn.execute("UPDATE exchange_rate SET fetched_at = ?", (int(time.time()) - rates.REFRESH_SECONDS,))
+        conn.commit()
         monkeypatch.setattr(rates, "fetch_live", lambda: None)   # sources down: keep the last good rate
         assert rates.live_rate(conn) == {"rate": 1400, "source": "src", "as_of": "2026-11-28"}
+        rates._refresher.join()
 
 
 def test_fallback_when_no_source_ever_answered(anon, monkeypatch):
@@ -213,3 +215,22 @@ def test_old_float_amounts_migrate_to_whole_units(tmp_path, monkeypatch):
     assert db.execute("SELECT target_minor FROM goals").fetchone() == (500000,)
     columns = {r[1] for r in db.execute("PRAGMA table_info(expenses)")}
     assert "price" not in columns and "price_minor" in columns          # the float column is gone
+
+
+
+def test_stale_rate_is_refreshed_without_making_the_request_wait(anon, monkeypatch):
+    monkeypatch.setattr(rates, "fetch_live", lambda: (1400.0, "old", "2026-11-27"))
+    with database.get_conn() as conn:
+        rates.live_rate(conn)                                     # first time: waits, saves 1,400
+        conn.execute("UPDATE exchange_rate SET fetched_at = ?", (int(time.time()) - rates.REFRESH_SECONDS,))
+        conn.commit()
+
+        def slow():
+            time.sleep(0.5)
+            return (1510.0, "new", "2026-11-29")
+        monkeypatch.setattr(rates, "fetch_live", slow)
+        started = time.monotonic()
+        assert rates.live_rate(conn)["rate"] == 1400              # the saved rate, immediately
+        assert time.monotonic() - started < 0.3
+        rates._refresher.join()                                   # the background refresh finishes
+        assert rates.live_rate(conn) == {"rate": 1510.0, "source": "new", "as_of": "2026-11-29"}
