@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react'
-import { authApi } from '../api.ts'
+import { authApi, type Me } from '../api.ts'
 import { Icon } from '../components/ui.tsx'
 
 // Password and authenticator code are checked together, and a failure never says which one was wrong.
-export default function Login({ onSignedIn }: { onSignedIn: (username: string) => void }) {
+export default function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
@@ -15,8 +15,7 @@ export default function Login({ onSignedIn }: { onSignedIn: (username: string) =
     setBusy(true)
     setError(undefined)
     try {
-      const me = await authApi.login(username, password, code)
-      onSignedIn(me.username)
+      onSignedIn(await authApi.login(username, password, code))
     } catch (err) {
       setError((err as Error).message)
       setCode('') // a code is single-use; wait for the next one
@@ -43,8 +42,8 @@ export default function Login({ onSignedIn }: { onSignedIn: (username: string) =
                  autoComplete="current-password" maxLength={256} />
         </label>
         <label className="field">
-          Authenticator code
-          <input className="code-input" value={code} required inputMode="numeric" autoComplete="one-time-code"
+          Authenticator code <span className="muted small">(leave empty if you haven't set one up)</span>
+          <input className="code-input" value={code} inputMode="numeric" autoComplete="one-time-code"
                  pattern="\d{6}" maxLength={6} placeholder="123456"
                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
         </label>

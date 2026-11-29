@@ -7,6 +7,7 @@ import base64
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import struct
 import time
@@ -92,15 +93,22 @@ def totp_uri(secret: str, username: str) -> str:
 
 # ---------- users ----------
 
-def create_user(conn, username: str, password: str) -> str:
-    """Adds the account and returns its new 2FA secret (shown once, to put in the authenticator app)."""
+USERNAME_PATTERN = r"^[A-Za-z0-9._-]{3,32}$"
+
+
+def create_user(conn, username: str, password: str, *, is_admin: bool = False, totp: bool = False) -> str | None:
+    """Adds an account. With totp=True it returns the new 2FA secret (shown once, for the authenticator app).
+    Admins always get 2FA."""
+    if not re.match(USERNAME_PATTERN, username.strip()):
+        raise ValueError("Username: 3-32 letters, digits, dots, dashes or underscores.")
     problem = password_problem(password)
     if problem:
         raise ValueError(problem)
-    secret = new_totp_secret()
-    conn.execute("INSERT INTO users (username, password_hash, totp_secret, created_at) VALUES (?, ?, ?, ?)",
-                 (username.strip(), hash_password(password), secret, int(time.time())))
-    return secret
+    secret = new_totp_secret() if (totp or is_admin) else ""
+    conn.execute("""INSERT INTO users (username, password_hash, totp_secret, totp_enabled, is_admin, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)""",
+                 (username.strip(), hash_password(password), secret, int(bool(secret)), int(is_admin), int(time.time())))
+    return secret or None
 
 
 # ---------- sessions: a random token in a cookie; the database keeps only its SHA-256 ----------
@@ -125,7 +133,7 @@ def session_user(conn, token: str | None):
     if not token:
         return None
     key = _token_hash(token)
-    row = conn.execute("""SELECT s.created_at, s.last_seen, u.id, u.username FROM sessions s
+    row = conn.execute("""SELECT s.created_at, s.last_seen, u.id, u.username, u.is_admin, u.totp_enabled FROM sessions s
                           JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?""", (key,)).fetchone()
     if row is None:
         return None
@@ -151,31 +159,36 @@ def end_other_sessions(conn, user_id: int, keep_token: str | None = None) -> Non
 
 
 # ---------- lockout: from the 3rd failed sign-in in a row, each try must wait 1, 2, 4, 8 ... up to 900 seconds ----------
-# One counter for the whole app (there is only one account), so guessing usernames doesn't get around it.
+# Counted per username (typed names, even ones that don't exist), so one person's typos never lock anyone else out.
 FREE_TRIES, MAX_LOCK = 3, 15 * 60
 
 
-def lock_remaining(conn) -> int:
-    row = conn.execute("SELECT locked_until FROM login_throttle WHERE id = 1").fetchone()
+def _lock_key(username: str) -> str:
+    return username.strip().lower()[:64]
+
+
+def lock_remaining(conn, username: str) -> int:
+    row = conn.execute("SELECT locked_until FROM login_attempts WHERE username = ?", (_lock_key(username),)).fetchone()
     return max(0, row["locked_until"] - int(time.time())) if row else 0
 
 
-def record_failure(conn) -> None:
-    row = conn.execute("SELECT failures FROM login_throttle WHERE id = 1").fetchone()
+def record_failure(conn, username: str) -> None:
+    key = _lock_key(username)
+    row = conn.execute("SELECT failures FROM login_attempts WHERE username = ?", (key,)).fetchone()
     failures = (row["failures"] if row else 0) + 1
     wait = min(2 ** (failures - FREE_TRIES), MAX_LOCK) if failures >= FREE_TRIES else 0
-    conn.execute("""INSERT INTO login_throttle (id, failures, locked_until) VALUES (1, ?, ?)
-                    ON CONFLICT(id) DO UPDATE SET failures = excluded.failures, locked_until = excluded.locked_until""",
-                 (failures, int(time.time()) + wait))
+    conn.execute("""INSERT INTO login_attempts (username, failures, locked_until) VALUES (?, ?, ?)
+                    ON CONFLICT(username) DO UPDATE SET failures = excluded.failures, locked_until = excluded.locked_until""",
+                 (key, failures, int(time.time()) + wait))
 
 
-def record_success(conn) -> None:
-    conn.execute("DELETE FROM login_throttle WHERE id = 1")
+def record_success(conn, username: str) -> None:
+    conn.execute("DELETE FROM login_attempts WHERE username = ?", (_lock_key(username),))
 
 
 # ---------- audit trail shown on the Settings page ----------
 
-def log_event(conn, event: str, ip: str = "", user_agent: str = "") -> None:
-    conn.execute("INSERT INTO auth_events (at, event, ip, user_agent) VALUES (?, ?, ?, ?)",
-                 (int(time.time()), event, ip[:64], user_agent[:200]))
-    conn.execute("DELETE FROM auth_events WHERE id NOT IN (SELECT id FROM auth_events ORDER BY id DESC LIMIT 200)")
+def log_event(conn, event: str, ip: str = "", user_agent: str = "", user_id: int | None = None) -> None:
+    conn.execute("INSERT INTO auth_events (at, event, ip, user_agent, user_id) VALUES (?, ?, ?, ?, ?)",
+                 (int(time.time()), event, ip[:64], user_agent[:200], user_id))
+    conn.execute("DELETE FROM auth_events WHERE id NOT IN (SELECT id FROM auth_events ORDER BY id DESC LIMIT 1000)")

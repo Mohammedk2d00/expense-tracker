@@ -54,7 +54,8 @@ def test_every_api_route_is_protected(anon):
         path = getattr(route, "path", "")
         if path.startswith("/api/") and path not in main.PUBLIC_PATHS:
             for method in route.methods - {"HEAD"}:
-                url = path.replace("{expense_id}", "1").replace("{income_id}", "1").replace("{category_id}", "1")
+                url = (path.replace("{expense_id}", "1").replace("{income_id}", "1").replace("{category_id}", "1")
+                       .replace("{user_id}", "1"))
                 assert anon.request(method, url).status_code == 401, f"{method} {path}"
 
 
@@ -62,11 +63,12 @@ def test_every_api_route_is_protected(anon):
 
 def test_sign_in_sets_a_locked_down_cookie(anon, owner_secret):
     response = login(anon, owner_secret)
-    assert response.status_code == 200 and response.json() == {"username": OWNER}
+    assert response.status_code == 200
+    assert response.json() == {"username": OWNER, "is_admin": True, "totp_enabled": True}
     cookie = response.headers["set-cookie"]
     for flag in ["__Secure-session=", "HttpOnly", "Secure", "SameSite=strict", "Path=/", "Max-Age=604800"]:
         assert flag.lower() in cookie.lower(), flag
-    assert anon.get("/api/auth/me").json() == {"username": OWNER}
+    assert anon.get("/api/auth/me").json()["username"] == OWNER
 
 
 def test_wrong_details_all_get_the_same_answer(anon, owner_secret):
@@ -95,10 +97,10 @@ def test_lockout_after_repeated_failures(anon, owner_secret):
     blocked = login(anon, owner_secret)                                   # even the right details must wait now
     assert blocked.status_code == 429 and int(blocked.headers["retry-after"]) >= 1
     with main.get_conn() as conn:                                          # wait out the lock
-        conn.execute("UPDATE login_throttle SET locked_until = 0")
+        conn.execute("UPDATE login_attempts SET locked_until = 0")
     assert login(anon, owner_secret).status_code == 200
     with main.get_conn() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM login_throttle").fetchone()[0] == 0  # success resets the counter
+        assert conn.execute("SELECT COUNT(*) FROM login_attempts").fetchone()[0] == 0  # success resets the counter
 
 
 def test_bad_code_format_rejected(anon, owner_secret):

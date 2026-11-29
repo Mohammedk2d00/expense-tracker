@@ -96,15 +96,32 @@ export const api = {
 
 export type AuthEvent = { at: number; event: string; ip: string | null; user_agent: string | null }
 
+export type Me = { username: string; is_admin: boolean; totp_enabled: boolean }
+export type User = Me & { id: number; created_at: number }
+
+const orNull = (code: string) => code || null // an empty code box means "no code"
+
 export const authApi = {
-  me: () => request<{ username: string }>('GET', '/auth/me'),
+  me: () => request<Me>('GET', '/auth/me'),
   login: (username: string, password: string, code: string) =>
-    request<{ username: string }>('POST', '/auth/login', { username, password, code }),
+    request<Me>('POST', '/auth/login', { username, password, code: orNull(code) }),
   logout: () => request<void>('POST', '/auth/logout'),
   logoutAll: () => request<void>('POST', '/auth/logout-all'),
   changePassword: (current_password: string, new_password: string, code: string) =>
-    request<void>('POST', '/auth/password', { current_password, new_password, code }),
+    request<void>('POST', '/auth/password', { current_password, new_password, code: orNull(code) }),
   activity: () => request<AuthEvent[]>('GET', '/auth/activity'),
+  setup2fa: () => request<{ secret: string; uri: string; qr: string }>('POST', '/auth/2fa/setup'),
+  enable2fa: (code: string) => request<void>('POST', '/auth/2fa/enable', { code }),
+  disable2fa: (password: string, code: string) => request<void>('POST', '/auth/2fa/disable', { password, code: orNull(code) }),
+}
+
+// admin only
+export const usersApi = {
+  list: () => request<User[]>('GET', '/users'),
+  create: (username: string, password: string) => request<User>('POST', '/users', { username, password }),
+  resetPassword: (id: number, password: string) => request<void>('POST', `/users/${id}/password`, { password }),
+  reset2fa: (id: number) => request<void>('POST', `/users/${id}/reset-2fa`),
+  remove: (id: number) => request<void>('DELETE', `/users/${id}`),
 }
 
 // One shape for both expenses and income, so lists and forms are written once.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { authApi } from './api.ts'
+import { authApi, type Me } from './api.ts'
 import { Icon, Intro, ToastProvider, type IconName } from './components/ui.tsx'
 import Budgets from './pages/Budgets.tsx'
 import Categories from './pages/Categories.tsx'
@@ -20,11 +20,11 @@ const NAV: [string, string, IconName][] = [
 export default function App() {
   const [introDone, setIntroDone] = useState(false)
   const finishIntro = useCallback(() => setIntroDone(true), []) // stable, so Intro's effect doesn't re-run
-  // undefined = still asking the server, null = signed out, string = signed in as this user
-  const [user, setUser] = useState<string | null>()
+  // undefined = still asking the server, null = signed out, otherwise the signed-in person
+  const [user, setUser] = useState<Me | null>()
 
   useEffect(() => {
-    authApi.me().then((me) => setUser(me.username), () => setUser(null))
+    authApi.me().then(setUser, () => setUser(null))
     const expired = () => setUser(null) // any API call answered 401: the session is over
     window.addEventListener('auth:expired', expired)
     return () => window.removeEventListener('auth:expired', expired)
@@ -34,13 +34,13 @@ export default function App() {
     <ToastProvider>
       <Intro onDone={finishIntro} />
       {introDone && user === null && <Login onSignedIn={setUser} />}
-      {introDone && user && <Shell username={user} onSignedOut={() => setUser(null)} />}
+      {introDone && user && <Shell me={user} onChange={setUser} onSignedOut={() => setUser(null)} />}
     </ToastProvider>
   )
 }
 
 // The signed-in app: header, navigation and pages.
-function Shell({ username, onSignedOut }: { username: string; onSignedOut: () => void }) {
+function Shell({ me, onChange, onSignedOut }: { me: Me; onChange: (me: Me) => void; onSignedOut: () => void }) {
   const location = useLocation()
   const indicator = useSlidingIndicator(location.pathname)
 
@@ -61,7 +61,7 @@ function Shell({ username, onSignedOut }: { username: string; onSignedOut: () =>
           {indicator.style && <span className="tab-indicator" style={indicator.style} />}
           {links}
         </nav>
-        <NavLink to="/settings" className="icon-btn account-btn" aria-label={`Settings (signed in as ${username})`}>
+        <NavLink to="/settings" className="icon-btn account-btn" aria-label={`Settings (signed in as ${me.username})`}>
           <Icon name="user" />
         </NavLink>
       </header>
@@ -75,7 +75,7 @@ function Shell({ username, onSignedOut }: { username: string; onSignedOut: () =>
           <Route path="/income" element={<Ledger kind="income" />} />
           <Route path="/budgets" element={<Budgets />} />
           <Route path="/categories" element={<Categories />} />
-          <Route path="/settings" element={<Settings username={username} onSignedOut={onSignedOut} />} />
+          <Route path="/settings" element={<Settings me={me} onChange={onChange} onSignedOut={onSignedOut} />} />
           <Route path="/reports" element={<Navigate to="/" replace />} />
           <Route path="*" element={<h1>Page not found</h1>} />
         </Routes>

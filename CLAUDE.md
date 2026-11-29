@@ -26,7 +26,8 @@ Changed 2026-11-28: **finishing fast is the goal; learning is no longer a goal.*
   `charts.ts`, `components/` (`ui.tsx` icons/Money/Modal/Progress, `EntryForm.tsx`, `TransactionList.tsx`),
   `pages/` (Dashboard, Ledger = Expenses and Income, Budgets, Categories).
 - The Jinja2 pages (`templets/`) were removed on 2026-11-28 when React replaced them.
-- `tests/`: pytest suite against the API; `conftest.py` gives each test a fresh temporary database.
+- `tests/`: pytest suite against the API; `conftest.py` gives each test a fresh temporary database and an admin
+  ("client" = signed in, "anon" = not signed in).
 - `cheatsheet.md`: the owner's syntax reference. Keep the owner's "My notes" section untouched.
 - The owner's code comments are theirs: never delete or reword them unless asked.
 
@@ -50,8 +51,12 @@ fastapi run main.py                  # app + API on http://127.0.0.1:8000
   (`<proxy-config>/expenses.caddy`, copy of `deploy/expenses.caddy`) -> systemd service
   `expense-tracker` on 172.18.0.1:8110 (`deploy/expense-tracker.service`, installed by `sudo bash deploy/install.sh`).
 - **Real data:** `~/.local/share/expense-tracker/tracker.db` (not the `tracker.db` in this folder).
-- Login: one owner account, password + TOTP. Manage it on the server with `manage.py`
-  (`DB_PATH=~/.local/share/expense-tracker/tracker.db .venv/bin/python manage.py create-user|reset-password|reset-2fa|sign-out-all|unlock`).
+- Accounts: the first account is the **admin** (2FA required). The admin creates other people on the Settings page
+  (no public sign-up); for them 2FA is optional. **Every person's data is private**: categories, expenses and income
+  carry `user_id`, budgets belong to a category. Every query must filter by the signed-in user (`CurrentUser`);
+  ids from requests are checked with `own_category_or_404` / `... AND user_id = ?`. `tests/test_users.py` guards this.
+- Server CLI: `DB_PATH=~/.local/share/expense-tracker/tracker.db .venv/bin/python manage.py
+  create-user|reset-password [user]|reset-2fa [user]|sign-out-all|unlock`.
 - Ship a change: `cd frontend && BASE_PATH=/expenses npm run build && cd .. && sudo systemctl restart expense-tracker`.
   A plain `npm run build` (no BASE_PATH) makes a build for `/` that breaks the live site.
 - Security rules: every `/api` route needs a session by default (`require_auth` in `main.py`); only paths in
@@ -61,5 +66,6 @@ fastapi run main.py                  # app + API on http://127.0.0.1:8000
 - Tests must never touch `tracker.db` (the real data). `DB_PATH` env var picks the database file.
 - Back up `tracker.db` before any migration that changes existing data, and test it on a copy first.
 - Schema changes go in as **new entries at the end of `MIGRATIONS`**. Never edit or remove an old migration.
+  `run_migrations()` runs them in one transaction with foreign keys off, then runs `PRAGMA foreign_key_check`.
 - User input reaches SQL only through `?` placeholders.
 - One git commit per working feature. `*.db` and `.venv/` are git-ignored.

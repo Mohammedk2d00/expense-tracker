@@ -100,7 +100,7 @@ def test_duplicate_category_rejected(client):
 
 
 def test_unknown_category_rejected(client):
-    assert add(client, category_id=99).status_code == 409
+    assert add(client, category_id=99).status_code == 404
     assert titles(client) == []
 
 

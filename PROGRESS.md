@@ -14,15 +14,13 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F6 | JSON API and charts | Done, committed 2026-11-28 |
 | F7 | React frontend (replaces Jinja pages + styling) | Done, committed 2026-11-28 |
 | F7b | Income + dashboard redesign (dark, lime accent) | Done, committed 2026-11-28 |
-| F10 | Login (owner only, password + 2FA) | Done, committed 2026-11-28 |
-| F8 | Deployment | Login + deploy files done 2026-11-28; owner must create the account and run `sudo bash deploy/install.sh` |
+| F10 | Login (password + 2FA) | Done, committed 2026-11-28 |
+| F11 | More people: admin-created accounts, private data each, 2FA optional (required for admin) | Done, live 2026-11-29 |
+| F8 | Deployment | Live at https://<your-host>:10000/expenses/ since 2026-11-29 |
 
 ## Next step
-1. Owner, in a terminal on the server:
-   `DB_PATH=~/.local/share/expense-tracker/tracker.db .venv/bin/python manage.py create-user` (scan the QR code),
-   then `sudo bash deploy/install.sh`.
-2. Check https://<your-host>:10000/expenses/ from a phone on mobile data.
-3. Then: GitHub repo + README.
+GitHub repo + README (screenshots, how to run, live link). Optional: move the browser tests from the scratchpad into
+`frontend/e2e/`.
 
 ## Open questions
 - Where the project lives and how machines share it (home server setup in progress, 2026-11-27).
@@ -72,3 +70,10 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
   (change password, sign out / sign out everywhere). Deploy: systemd unit (sandboxed, data in
   ~/.local/share/expense-tracker), Caddy route `/expenses`, ufw rule for 8110. 51 pytest tests; browser tests pass at
   `/` and behind a prefix-stripping proxy at `/expenses/`.
+- **2026-11-29 (Linux):** deployed (service installed, owner account created, works on laptop and phone).
+  Then multi-user: admin creates accounts on Settings (People card: add, reset password, turn off 2FA, delete);
+  each person's categories/expenses/income/budgets/activity are private (`user_id` everywhere, migrations 17-34,
+  categories unique per person); 2FA optional (QR set-up in Settings), required for the admin; lockout per username.
+  `run_migrations` now one transaction with FK off + `foreign_key_check`. 63 pytest tests (incl. cross-user access
+  checks); browser test of add-person / password-only sign-in / 2FA set-up passed. Live DB migrated to version 34
+  (backup: `~/.local/share/expense-tracker/tracker.backup-2026-11-29-pre-multiuser.db`).

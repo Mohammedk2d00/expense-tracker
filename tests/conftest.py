@@ -32,7 +32,7 @@ def anon(tmp_path, monkeypatch):
 def owner_secret(anon):
     """Creates the owner account; returns its 2FA secret."""
     with main.get_conn() as conn:
-        secret = auth.create_user(conn, OWNER, PASSWORD)
+        secret = auth.create_user(conn, OWNER, PASSWORD, is_admin=True)
     return secret
 
 

@@ -597,6 +597,18 @@ dialog::backdrop {
 .tx.activity {
   grid-template-columns: 10px 1fr auto;
 }
+.tx.person {
+  grid-template-columns: 40px 1fr auto;
+}
+.qr {
+  border-radius: 12px;
+  background: #fff;
+  align-self: center;
+}
+code {
+  font-family: ui-monospace, monospace;
+  color: var(--text);
+}
 @keyframes shake {
   20%, 60% { transform: translateX(-6px); }
   40%, 80% { transform: translateX(6px); }
