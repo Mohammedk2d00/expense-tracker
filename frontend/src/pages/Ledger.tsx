@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, entryApi, type Entry, type Filters } from '../api.ts'
+import { api, entryApi, exportUrl, type Entry, type Filters } from '../api.ts'
 import { useMe } from '../me.ts'
 import EntryForm from '../components/EntryForm.tsx'
 import TransactionList, { entryKey } from '../components/TransactionList.tsx'
@@ -72,9 +72,14 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
           </p>
           <h1>{isExpense ? 'Expenses' : 'Income'} <Money value={total} currency={summary.data?.currency ?? main} className={isExpense ? 'muted' : 'positive'} /></h1>
         </div>
-        <button className="btn btn-primary" onClick={() => setEditing('new')} disabled={noCategories}>
-          <Icon name="plus" /> Add {label}
-        </button>
+        <div className="row">
+          <a className="btn" href={exportUrl(kind, filters)} download aria-label={`Export ${label} as CSV`}>
+            <Icon name="income" size={16} /> Export CSV
+          </a>
+          <button className="btn btn-primary" onClick={() => setEditing('new')} disabled={noCategories}>
+            <Icon name="plus" /> Add {label}
+          </button>
+        </div>
       </div>
 
       {noCategories && (

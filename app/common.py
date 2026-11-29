@@ -1,8 +1,12 @@
-"""Helpers shared by several routers: month maths, money in minor units, ownership checks."""
+"""Helpers shared by several routers: month maths, money in minor units, ownership checks, CSV downloads."""
+
+import csv
+import io
 
 from typing import Annotated
 
 from fastapi import HTTPException
+from fastapi import Response
 from fastapi import Query
 
 import rates
@@ -54,3 +58,23 @@ Limit = Annotated[int | None, Query(ge=1, le=1000)]
 
 def load_user(conn, user_id):
     return conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+
+def csv_download(filename: str, header: list[str], rows: list[list]) -> Response:
+    """A CSV file download. Starts with a UTF-8 marker so Excel shows Arabic correctly. A cell that starts with
+    = + - @ (or a tab/CR) gets a leading ' so a spreadsheet treats it as text, never as a formula (CSV injection)."""
+    def safe(value):
+        text = "" if value is None else str(value)
+        return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(header)
+    writer.writerows([[safe(v) for v in row] for row in rows])
+    return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+def plain_amount(amount: float, currency: str) -> str:
+    """12.5 USD -> "12.50", 25000 IQD -> "25000" (no thousands separators: spreadsheets read it as a number)."""
+    return f"{amount:.2f}" if currency == "USD" else f"{amount:.0f}"

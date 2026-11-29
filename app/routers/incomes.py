@@ -1,6 +1,7 @@
 """Income: list, summary, create, edit, delete."""
 
 from contextlib import closing
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter
@@ -10,7 +11,7 @@ from fastapi import Query
 from fastapi import Response
 
 import rates
-from app.common import Limit, MAJOR, minor_or_422, pick, sums
+from app.common import Limit, MAJOR, csv_download, plain_amount, minor_or_422, pick, sums
 from app.db import get_conn
 from app.models import IncomeIn, IncomeOut, Summary
 from app.security import CurrentUser
@@ -59,6 +60,15 @@ def get_income_or_404(conn, user_id, income_id):
 def api_list_incomes(user: CurrentUser, filters: Annotated[dict, Depends(income_filters)], limit: Limit = None):
     with closing(get_conn()) as conn:
         return query_incomes(conn, user["id"], filters, limit=limit)
+
+
+@router.get("/api/incomes/export.csv")
+def api_export_incomes(user: CurrentUser, filters: Annotated[dict, Depends(income_filters)]):
+    with closing(get_conn()) as conn:
+        rows = query_incomes(conn, user["id"], filters)
+    return csv_download(f"income-{date.today().isoformat()}.csv", ["date", "title", "amount", "currency", "iqd_per_usd"],
+                        [[r["received_on"], r["title"], plain_amount(r["amount"], r["currency"]), r["currency"],
+                          r["iqd_per_usd"]] for r in rows])
 
 
 @router.get("/api/incomes/summary", response_model=Summary)

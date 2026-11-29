@@ -1,6 +1,7 @@
 """Expenses: list (with filters and paging), summary, create, edit, delete."""
 
 from contextlib import closing
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter
@@ -10,7 +11,7 @@ from fastapi import Query
 from fastapi import Response
 
 import rates
-from app.common import Limit, MAJOR, minor_or_422, own_category_or_404, pick, sums
+from app.common import Limit, MAJOR, csv_download, plain_amount, minor_or_422, own_category_or_404, pick, sums
 from app.db import get_conn
 from app.models import ExpenseIn, ExpenseOut, Summary
 from app.security import CurrentUser
@@ -69,6 +70,16 @@ def api_list_expenses(user: CurrentUser, filters: Annotated[dict, Depends(expens
 
 
 # count and total of everything matching the filters (not just the rows on screen)
+# every expense matching the filters as a spreadsheet file (newest first)
+@router.get("/api/expenses/export.csv")
+def api_export_expenses(user: CurrentUser, filters: Annotated[dict, Depends(expense_filters)]):
+    with closing(get_conn()) as conn:
+        rows = query_expenses(conn, user["id"], filters)
+    return csv_download(f"expenses-{date.today().isoformat()}.csv", ["date", "title", "category", "amount", "currency", "iqd_per_usd"],
+                        [[r["spent_on"], r["title"], r["category"], plain_amount(r["price"], r["currency"]), r["currency"],
+                          r["iqd_per_usd"]] for r in rows])
+
+
 @router.get("/api/expenses/summary", response_model=Summary)
 def api_expenses_summary(user: CurrentUser, filters: Annotated[dict, Depends(expense_filters)]):
     where, params = expense_where(user["id"], filters)

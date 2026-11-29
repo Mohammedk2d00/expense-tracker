@@ -101,6 +101,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 const query = (filters: Filters) =>
   new URLSearchParams(Object.entries(filters).filter(([, v]) => v).map(([k, v]) => [k, String(v)])).toString()
 
+// a download link for the current list (same filters, no paging); the browser sends the session cookie itself
+export const exportUrl = (kind: 'expense' | 'income', filters: Filters) =>
+  `${API}/${kind === 'expense' ? 'expenses' : 'incomes'}/export.csv?${query({ ...filters, limit: undefined })}`
+
 export const api = {
   listExpenses: (filters: Filters = {}) => request<Expense[]>('GET', `/expenses?${query(filters)}`),
   expenseSummary: (filters: Filters = {}) => request<Summary>('GET', `/expenses/summary?${query(filters)}`),
