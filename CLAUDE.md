@@ -54,8 +54,9 @@ fastapi run main.py                  # app + API on http://127.0.0.1:8000
 ```
 
 ## Deployment
-- Behind a reverse proxy (Caddy snippet: `deploy/expenses.caddy`) at a path prefix (`/expenses`), as a sandboxed systemd
-  service rendered from `deploy/expense-tracker.service.in` by `sudo ... bash deploy/install.sh` (see its header).
+- Sandboxed systemd service rendered from `deploy/expense-tracker.service.in` by `sudo ... bash deploy/install.sh`.
+  Preferred: its own host via the Tailscale sidecar in `deploy/tailscale/` (Funnel, app at `/`, `BASE_PATH` empty,
+  `__Host-` cookie). Alternative: behind a reverse proxy at a path prefix (`deploy/expenses.caddy`, `BASE_PATH=/expenses`).
 - **Real data:** `~/.local/share/expense-tracker/tracker.db` (not the `tracker.db` in this folder).
 - **Backups:** `deploy/backup.sh` (nightly timer `expense-tracker-backup`, set up by `deploy/backup-setup.sh`;
   settings + Nextcloud app password in `~/.config/expense-tracker/backup.env`, passphrase in `backup.passphrase`,
@@ -66,8 +67,8 @@ fastapi run main.py                  # app + API on http://127.0.0.1:8000
   ids from requests are checked with `own_category_or_404` / `... AND user_id = ?`. `tests/test_users.py` guards this.
 - Server CLI: `DB_PATH=~/.local/share/expense-tracker/tracker.db .venv/bin/python manage.py
   create-user|reset-password [user]|reset-2fa [user]|sign-out-all|unlock`.
-- Ship a change: `cd frontend && BASE_PATH=/expenses npm run build && cd .. && sudo systemctl restart expense-tracker`.
-  A plain `npm run build` (no BASE_PATH) makes a build for `/` that breaks the live site.
+- Ship a change: build the frontend with the same `BASE_PATH` the service uses (see `CLAUDE.local.md`), then
+  `sudo systemctl restart expense-tracker`.
 - Security rules: every `/api` route needs a session by default (`require_auth` in `main.py`); only paths in
   `PUBLIC_PATHS` are open. Never weaken the cookie flags, CSP, Origin check, lockout or 2FA without the owner's OK.
 

@@ -100,3 +100,8 @@ Every PRD feature is done. Left: CSV export (stretch). Optional: move the browse
   refused, upload against a fake WebDAV server, run under the systemd sandbox. Set up by the owner on 2026-11-29;
   first run verified (sandboxed service OK, file in Nextcloud, downloaded + decrypted = live data). **Still to do:
   Nextcloud desktop client on the Windows PC.**
+- **2026-11-29 (Linux):** improvement 3/6, own origin: Tailscale sidecar (`deploy/tailscale/`: compose + serve.json +
+  up.sh; non-root, no caps, read-only, 256 MB; joined with a one-time auth key, then deleted) gives the app its own
+  Funnel host. App now at the root (`BASE_PATH` empty) with a `__Host-session` cookie; 1 MB body limit moved into the app;
+  old path-prefix address redirects. Verified through the public Funnel relay in a real browser (sign-in screen, Origin
+  check, redirect, no CSP errors). 80 tests. Everyone had to sign in again (cookie renamed).

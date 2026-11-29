@@ -66,8 +66,9 @@ def test_sign_in_sets_a_locked_down_cookie(anon, owner_secret):
     assert response.status_code == 200
     assert response.json() == {"username": OWNER, "is_admin": True, "totp_enabled": True, "main_currency": "USD"}
     cookie = response.headers["set-cookie"]
-    for flag in ["__Secure-session=", "HttpOnly", "Secure", "SameSite=strict", "Path=/", "Max-Age=604800"]:
+    for flag in ["__Host-session=", "HttpOnly", "Secure", "SameSite=strict", "Path=/", "Max-Age=604800"]:
         assert flag.lower() in cookie.lower(), flag
+    assert "domain=" not in cookie.lower()                       # __Host- cookies must not name a domain
     assert anon.get("/api/auth/me").json()["username"] == OWNER
 
 
@@ -208,3 +209,9 @@ def test_password_hashing_is_capped_at_two_at_a_time(monkeypatch):
     for t in threads:
         t.join()
     assert peak <= 2
+
+
+def test_oversized_requests_refused(client):
+    big = '{"name": "' + "x" * (main.MAX_BODY + 10) + '"}'
+    r = client.post("/api/categories", content=big, headers={"Content-Type": "application/json"})
+    assert r.status_code == 413

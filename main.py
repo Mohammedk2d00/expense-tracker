@@ -39,8 +39,10 @@ def get_conn():
 # is limited to that path. DOCS=0 hides /docs and /openapi.json in production, so strangers can't map the API.
 BASE_PATH = os.environ.get("BASE_PATH", "").rstrip("/")
 DOCS = os.environ.get("DOCS", "1") != "0"
-# __Secure- prefix: browsers refuse this cookie unless it is also marked Secure (HTTPS only)
-SESSION_COOKIE = "__Secure-session"
+# At the root of its own host the cookie gets the __Host- prefix: browsers then insist on Secure, Path=/ and no
+# Domain, so it can never be set or read by another host or path. Under a path prefix only __Secure- is possible.
+SESSION_COOKIE = "__Host-session" if not BASE_PATH else "__Secure-session"
+MAX_BODY = 1024 * 1024  # 1 MB: no request to this app is anywhere near that
 PUBLIC_PATHS = {"/api/auth/login", "/api/auth/logout"}  # everything else under /api needs a signed-in user
 
 
@@ -93,6 +95,9 @@ SECURITY_HEADERS = {
 async def security_middleware(request: Request, call_next):
     # Cross-site request forgery guard (on top of the SameSite=Strict cookie): a change sent from a page on
     # another site carries that site's Origin header, so refuse it.
+    # refuse oversized bodies up front (the reverse proxy used to do this; now the app does it itself)
+    if int(request.headers.get("content-length") or 0) > MAX_BODY:
+        return JSONResponse({"detail": "Request too large"}, status_code=413)
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("origin")
         host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""

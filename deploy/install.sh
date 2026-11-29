@@ -5,7 +5,8 @@
 #
 # BIND        address to listen on: where your reverse proxy can reach it (default 127.0.0.1; e.g. a Docker bridge IP)
 # PORT        port to listen on (default 8110)
-# BASE_PATH   URL path the proxy serves the app under (default /expenses; build the frontend with the same value)
+# BASE_PATH   URL path the proxy serves the app under (default /expenses; empty = root of its own host).
+#             Build the frontend with the same value.
 # DATA_DIR    where the database lives (default ~/.local/share/expense-tracker of the user running sudo)
 # ALLOW_FROM  optional subnet for a ufw rule so the proxy may reach PORT (e.g. 172.18.0.0/16)
 #
@@ -18,7 +19,7 @@ RUN_HOME=$(getent passwd "$RUN_USER" | cut -d: -f6)
 DATA_DIR=${DATA_DIR:-$RUN_HOME/.local/share/expense-tracker}
 BIND=${BIND:-127.0.0.1}
 PORT=${PORT:-8110}
-BASE_PATH=${BASE_PATH:-/expenses}
+BASE_PATH=${BASE_PATH-/expenses}  # set BASE_PATH= (empty) to serve at the root of its own host
 
 [[ "$PORT" =~ ^[0-9]+$ ]] || { echo "PORT must be a number" >&2; exit 1; }
 [ -x "$APP_DIR/.venv/bin/uvicorn" ] || { echo "Set up the venv first: python -m venv .venv && .venv/bin/pip install -r requirements.txt" >&2; exit 1; }

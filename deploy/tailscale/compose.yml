@@ -1,0 +1,32 @@
+# Tailscale sidecar: the app gets its own tailnet machine and its own public HTTPS address through Funnel
+# (https://<TS_HOSTNAME>.<tailnet>.ts.net), so no other site shares its origin. Start it with deploy/tailscale/up.sh.
+name: expense-tracker-ts
+services:
+  tailscale:
+    image: tailscale/tailscale:${TS_IMAGE_TAG}
+    container_name: expense-tracker-ts
+    hostname: ${TS_HOSTNAME}
+    restart: unless-stopped
+    user: "${RUN_UID}:${RUN_GID}"
+    environment:
+      TS_HOSTNAME: ${TS_HOSTNAME}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /var/lib/tailscale/serve.json
+      TS_SOCKET: /tmp/tailscaled.sock
+      TS_USERSPACE: "true"   # no /dev/net/tun, no kernel privileges
+      TS_AUTH_ONCE: "true"
+      # one-time auth key read from a file (only needed for the very first start; delete the file afterwards)
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+    volumes:
+      - ${TS_STATE}:/var/lib/tailscale
+      - ${TS_SECRETS}:/secrets:ro
+    networks: [proxy]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 256m
+networks:
+  proxy:
+    name: ${DOCKER_NETWORK}
+    external: true

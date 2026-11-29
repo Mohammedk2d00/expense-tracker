@@ -64,11 +64,16 @@ The session cookie is `Secure`, so sign in over `https://` or `http://localhost`
 
 ## Deploy
 
-1. Build the frontend for the path it will live under: `cd frontend && BASE_PATH=/expenses npm run build`.
+1. Build the frontend for the path it will live under: `cd frontend && npm run build` (at the root of its own host)
+   or `BASE_PATH=/expenses npm run build` (under a path).
 2. Create the admin: `DB_PATH=~/.local/share/expense-tracker/tracker.db .venv/bin/python manage.py create-user`.
 3. Install the service: `sudo BIND=127.0.0.1 PORT=8110 BASE_PATH=/expenses bash deploy/install.sh`
    (options in the script header).
-4. Point your reverse proxy at it; a Caddy example is in [`deploy/expenses.caddy`](deploy/expenses.caddy).
+4. Give it a public HTTPS address, either:
+   - **its own host** (recommended: no other site shares its origin): the Tailscale sidecar in
+     [`deploy/tailscale/`](deploy/tailscale/) publishes it with Funnel at `https://<name>.<tailnet>.ts.net/`
+     (build and install with an empty `BASE_PATH`); or
+   - **a path on an existing site** behind a reverse proxy; a Caddy example is in [`deploy/expenses.caddy`](deploy/expenses.caddy).
 
 Accounts on the server: `python manage.py create-user | reset-password <user> | reset-2fa <user> | sign-out-all | unlock`.
 
