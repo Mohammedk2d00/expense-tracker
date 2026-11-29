@@ -156,6 +156,30 @@ def api_2fa_disable(user: CurrentUser, body: PasswordAndCodeIn, request: Request
     return Response(status_code=204)
 
 
+# a fresh authenticator code opens a few minutes of admin actions on this session ("sudo mode")
+@router.post("/api/auth/confirm", status_code=204)
+def api_confirm(user: CurrentUser, body: CodeIn, request: Request):
+    with closing(get_conn()) as conn:
+        row = load_user(conn, user["id"])
+        if not row["totp_enabled"]:
+            raise HTTPException(status_code=400, detail="Two-factor sign-in is off for this account")
+        wait = auth.lock_remaining(conn, row["username"])
+        if wait:
+            raise HTTPException(status_code=429, detail=f"Too many failed attempts. Try again in {wait} seconds.",
+                                headers={"Retry-After": str(wait)})
+        step = auth.verify_totp(row["totp_secret"], body.code, row["totp_last_step"])
+        if step is None:
+            auth.record_failure(conn, row["username"])
+            auth.log_event(conn, "confirm_failed", *client_info(request), user_id=row["id"])
+            conn.commit()
+            raise HTTPException(status_code=400, detail="That code doesn't match")
+        conn.execute("UPDATE users SET totp_last_step = ? WHERE id = ?", (step, row["id"]))
+        auth.record_success(conn, row["username"])
+        auth.confirm_session(conn, request.cookies.get(SESSION_COOKIE))
+        conn.commit()
+    return Response(status_code=204)
+
+
 @router.get("/api/auth/activity", response_model=list[AuthEvent])
 def api_auth_activity(user: CurrentUser):
     with closing(get_conn()) as conn:

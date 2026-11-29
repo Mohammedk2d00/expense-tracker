@@ -165,6 +165,8 @@ MIGRATIONS = [
     # use?" checks) and the sign-in activity list per person
     "CREATE INDEX idx_expenses_category ON expenses(category_id)",
     "CREATE INDEX idx_auth_events_user ON auth_events(user_id, id)",
+    # 59: "sudo mode": until this time the session may do admin actions without a new authenticator code
+    "ALTER TABLE sessions ADD COLUMN confirmed_until INTEGER NOT NULL DEFAULT 0",
 ]
 
 # in a function so tests can run the migrations again on a fresh test database.

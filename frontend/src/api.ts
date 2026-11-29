@@ -72,9 +72,11 @@ function errorText(detail: unknown): string | undefined {
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  confirm: boolean // the server wants a fresh authenticator code first (admin actions)
+  constructor(status: number, message: string, confirm = false) {
     super(message)
     this.status = status
+    this.confirm = confirm
   }
 }
 
@@ -92,7 +94,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     const data = await res.json().catch(() => null)
     // session ended (signed out elsewhere, expired): tell the app to show the sign-in screen
     if (res.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event('auth:expired'))
-    throw new ApiError(res.status, errorText(data?.detail) ?? `${res.status} ${res.statusText}`)
+    throw new ApiError(res.status, errorText(data?.detail) ?? `${res.status} ${res.statusText}`,
+      res.headers.get('X-Confirm-Required') === '1')
   }
   return (res.status === 204 ? undefined : await res.json()) as T
 }
@@ -160,15 +163,30 @@ export const authApi = {
   setup2fa: () => request<{ secret: string; uri: string; qr: string }>('POST', '/auth/2fa/setup'),
   enable2fa: (code: string) => request<void>('POST', '/auth/2fa/enable', { code }),
   disable2fa: (password: string, code: string) => request<void>('POST', '/auth/2fa/disable', { password, code: orNull(code) }),
+  confirm: (code: string) => request<void>('POST', '/auth/confirm', { code }),
+}
+
+// Admin actions need a fresh authenticator code every few minutes: if the server asks, get one, confirm, retry once.
+async function withConfirm<T>(action: () => Promise<T>): Promise<T> {
+  try {
+    return await action()
+  } catch (err) {
+    if (!(err instanceof ApiError) || !err.confirm) throw err
+    const code = prompt('Confirm with a code from your authenticator app')?.replace(/\D/g, '')
+    if (!code) throw new ApiError(403, 'Not confirmed')
+    await authApi.confirm(code)
+    return action()
+  }
 }
 
 // admin only
 export const usersApi = {
   list: () => request<User[]>('GET', '/users'),
-  create: (username: string, password: string) => request<User>('POST', '/users', { username, password }),
-  resetPassword: (id: number, password: string) => request<void>('POST', `/users/${id}/password`, { password }),
-  reset2fa: (id: number) => request<void>('POST', `/users/${id}/reset-2fa`),
-  remove: (id: number) => request<void>('DELETE', `/users/${id}`),
+  create: (username: string, password: string) => withConfirm(() => request<User>('POST', '/users', { username, password })),
+  resetPassword: (id: number, password: string) =>
+    withConfirm(() => request<void>('POST', `/users/${id}/password`, { password })),
+  reset2fa: (id: number) => withConfirm(() => request<void>('POST', `/users/${id}/reset-2fa`)),
+  remove: (id: number) => withConfirm(() => request<void>('DELETE', `/users/${id}`)),
 }
 
 // One shape for both expenses and income, so lists and forms are written once.

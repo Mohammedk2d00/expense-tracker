@@ -8,7 +8,7 @@ import auth
 import main
 from app import config, security, web
 from app import db as database
-from conftest import OWNER, PASSWORD, code_for
+from conftest import OWNER, PASSWORD, code_for, forget_used_codes
 
 LOGIN = "/api/auth/login"
 
@@ -138,6 +138,7 @@ def test_absolute_expiry(client):
 
 
 def test_sign_out_everywhere(client, owner_secret):
+    forget_used_codes()
     other = TestClient(main.app, base_url="https://testserver")
     login(other, owner_secret, code=code_for(owner_secret, 1))            # a second device (next code)
     assert other.get("/api/auth/me").status_code == 200

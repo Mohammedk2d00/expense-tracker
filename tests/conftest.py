@@ -40,6 +40,13 @@ def owner_secret(anon):
     return secret
 
 
+def forget_used_codes():
+    """Tests sign in several "devices" within one 30-second window; let them reuse codes (replay protection is
+    tested separately)."""
+    with database.get_conn() as conn:
+        conn.execute("UPDATE users SET totp_last_step = 0")
+
+
 def code_for(secret, offset=0):
     return auth.totp_code(secret, int(time.time() // auth.TOTP_PERIOD) + offset)
 
@@ -49,4 +56,6 @@ def code_for(secret, offset=0):
 def client(anon, owner_secret):
     response = anon.post("/api/auth/login", json={"username": OWNER, "password": PASSWORD, "code": code_for(owner_secret)})
     assert response.status_code == 200, response.text
+    # admin actions need a fresh code ("sudo mode"); the next code is used because the first is spent
+    assert anon.post("/api/auth/confirm", json={"code": code_for(owner_secret, 1)}).status_code == 204
     return anon

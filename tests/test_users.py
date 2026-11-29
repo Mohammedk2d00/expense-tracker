@@ -7,7 +7,7 @@ import auth
 import main
 from app import config, security, web
 from app import db as database
-from conftest import OWNER, PASSWORD, code_for
+from conftest import OWNER, PASSWORD, code_for, forget_used_codes
 
 GUEST, GUEST_PW = "guest", "guest passphrase 123"
 
@@ -162,6 +162,7 @@ def test_lockout_is_per_person(client, owner_secret):
     for _ in range(4):
         b.post("/api/auth/login", json={"username": GUEST, "password": "wrong password!!"})
     assert b.post("/api/auth/login", json={"username": GUEST, "password": GUEST_PW}).status_code == 429
+    forget_used_codes()
     owner = new_browser()                                                  # the owner isn't locked out by it
     assert owner.post("/api/auth/login", json={"username": OWNER, "password": PASSWORD,
                                                "code": code_for(owner_secret, 1)}).status_code == 200
@@ -193,3 +194,29 @@ def test_migration_gives_existing_data_to_the_owner(tmp_path, monkeypatch):
     assert db.execute("PRAGMA foreign_key_check").fetchall() == []
     db.execute("INSERT INTO users (username, password_hash, totp_secret, created_at) VALUES ('b', 'x', '', 0)")
     db.execute("INSERT INTO categories (name, user_id) VALUES ('Food', 2)")    # same name, other person: allowed
+
+
+# --- admin actions need a fresh code ("sudo mode") ---
+
+def test_admin_actions_need_a_recent_code(anon, owner_secret):
+    b = new_browser()
+    assert b.post("/api/auth/login", json={"username": OWNER, "password": PASSWORD,
+                                           "code": code_for(owner_secret, -1)}).status_code == 200
+    assert b.get("/api/users").status_code == 200                          # looking is fine
+    r = b.post("/api/users", json={"username": GUEST, "password": GUEST_PW})
+    assert r.status_code == 403 and r.headers["x-confirm-required"] == "1"  # changing needs a code
+    assert b.post("/api/auth/confirm", json={"code": "000000" if code_for(owner_secret) != "000000" else "111111"}).status_code == 400
+    assert b.post("/api/auth/confirm", json={"code": code_for(owner_secret)}).status_code == 204
+    assert b.post("/api/users", json={"username": GUEST, "password": GUEST_PW}).status_code == 201
+    assert b.post("/api/auth/confirm", json={"code": code_for(owner_secret)}).status_code == 400  # a code works once
+    with database.get_conn() as conn:                                      # the 5 minutes run out
+        conn.execute("UPDATE sessions SET confirmed_until = 0")
+    assert b.delete("/api/users/2").status_code == 403
+
+
+def test_confirmation_belongs_to_one_session(client, owner_secret):
+    forget_used_codes()
+    other = new_browser()                                                  # second device, signed in but not confirmed
+    other.post("/api/auth/login", json={"username": OWNER, "password": PASSWORD, "code": code_for(owner_secret, -1)})
+    assert other.post("/api/users", json={"username": GUEST, "password": GUEST_PW}).status_code == 403
+    assert client.post("/api/users", json={"username": GUEST, "password": GUEST_PW}).status_code == 201

@@ -4,6 +4,7 @@ from contextlib import closing
 from typing import Annotated
 from urllib.parse import urlsplit
 import sqlite3
+import time
 
 from fastapi import Depends
 from fastapi import HTTPException
@@ -37,8 +38,18 @@ def require_admin(request: Request, _: None = Depends(require_auth)):
     return request.state.user
 
 
+def require_confirmed_admin(request: Request, admin: sqlite3.Row = Depends(require_admin)):
+    """Admin actions that change accounts need a fresh authenticator code (POST /api/auth/confirm) within the last
+    few minutes, so a stolen or forgotten-open session alone can't create, reset or delete people."""
+    if admin["confirmed_until"] <= time.time():
+        raise HTTPException(status_code=403, detail="Confirm with a code from your authenticator app",
+                            headers={"X-Confirm-Required": "1"})
+    return admin
+
+
 CurrentUser = Annotated[sqlite3.Row, Depends(current_user)]
 AdminUser = Annotated[sqlite3.Row, Depends(require_admin)]
+ConfirmedAdmin = Annotated[sqlite3.Row, Depends(require_confirmed_admin)]
 
 
 # Headers that tell the browser to lock the page down: only load our own scripts and styles, never show the app
