@@ -600,6 +600,35 @@ dialog::backdrop {
 .tx.person {
   grid-template-columns: 40px 1fr auto;
 }
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  flex: none;
+}
+.segmented button {
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-transform: capitalize;
+  transition: background 0.2s, color 0.2s;
+}
+.segmented button.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.goal.leaving {
+  pointer-events: none;
+  animation: shrink-out 0.25s ease-in forwards;
+}
 .qr {
   border-radius: 12px;
   background: #fff;

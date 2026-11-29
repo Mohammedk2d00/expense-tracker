@@ -16,6 +16,7 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F7b | Income + dashboard redesign (dark, lime accent) | Done, committed 2026-11-28 |
 | F10 | Login (password + 2FA) | Done, committed 2026-11-28 |
 | F11 | More people: admin-created accounts, private data each, 2FA optional (required for admin) | Done, live 2026-11-29 |
+| F12 | USD + IQD, live rate, own rate, savings categories, goals | Done, live 2026-11-29 |
 | F8 | Deployment | Live at https://<your-host>:10000/expenses/ since 2026-11-29 |
 
 ## Next step
@@ -77,3 +78,10 @@ GitHub repo + README (screenshots, how to run, live link). Optional: move the br
   `run_migrations` now one transaction with FK off + `foreign_key_check`. 63 pytest tests (incl. cross-user access
   checks); browser test of add-person / password-only sign-in / 2FA set-up passed. Live DB migrated to version 34
   (backup: `~/.local/share/expense-tracker/tracker.backup-2026-11-29-pre-multiuser.db`).
+- **2026-11-29 (Linux):** two currencies. Each expense/income is USD or IQD and stores the day's rate; each person picks a
+  main currency (Settings) for totals/charts/budgets and may set an own rate (e.g. market) instead of the live official
+  one (`rates.py`: Frankfurter CBI, fallback ExchangeRate-API, cached hourly; no free source has the Baghdad market rate).
+  Savings categories count as "Put aside"; dashboard cards Left / Income / Spent / Put aside; new Goals page (goal tracks a
+  savings category, any currency mix converted). Budgets can be set in either currency. Migrations 35-44, 75 pytest tests,
+  browser tests pass (IQD flow + USD regression). Live DB at version 44
+  (backup: `~/.local/share/expense-tracker/tracker.backup-2026-11-29-pre-currency.db`).

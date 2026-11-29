@@ -1,5 +1,8 @@
 // Every call to the FastAPI backend goes through this file, so the rest of the app never builds URLs by hand.
 
+export type Currency = 'USD' | 'IQD'
+export const CURRENCIES: Currency[] = ['USD', 'IQD']
+
 export type Expense = {
   id: number
   title: string
@@ -7,28 +10,53 @@ export type Expense = {
   category_id: number
   category: string
   spent_on: string // YYYY-MM-DD
+  currency: Currency
+  iqd_per_usd: number // the rate on the day it was saved
 }
-export type ExpenseInput = Omit<Expense, 'id' | 'category'>
-export type Income = { id: number; title: string; amount: number; received_on: string }
-export type IncomeInput = Omit<Income, 'id'>
-export type Category = { id: number; name: string }
-export type Budget = { category_id: number; name: string; monthly_limit: number | null }
+export type ExpenseInput = Omit<Expense, 'id' | 'category' | 'iqd_per_usd'>
+export type Income = { id: number; title: string; amount: number; received_on: string; currency: Currency; iqd_per_usd: number }
+export type IncomeInput = Omit<Income, 'id' | 'iqd_per_usd'>
+export type CategoryKind = 'spending' | 'savings'
+export type Category = { id: number; name: string; kind: CategoryKind }
+export type Budget = { category_id: number; name: string; monthly_limit: number | null; currency: Currency | null }
 export type CategoryTotal = {
   category_id: number
   name: string
+  kind: CategoryKind
   n: number
-  total: number
+  total: number // in the report's currency
   monthly_limit: number | null
 }
+// every amount is in the person's main currency
 export type MonthlyReport = {
   month: string
   prev_month: string
   next_month: string
+  currency: Currency
+  iqd_per_usd: number
   total: number // spent
   prev_total: number
   income: number
-  saved: number
+  put_aside: number
+  left: number
   categories: CategoryTotal[]
+}
+export type Goal = {
+  id: number
+  name: string
+  target: number
+  currency: Currency
+  category_id: number
+  category: string
+  saved: number
+  created_at: number
+}
+export type GoalInput = Pick<Goal, 'name' | 'target' | 'currency' | 'category_id'>
+export type CurrencySettings = {
+  main_currency: Currency
+  rate_override: number | null
+  live: { rate: number; source: string; as_of: string }
+  iqd_per_usd: number
 }
 export type Filters = { category?: string; from?: string; to?: string; q?: string }
 
@@ -83,12 +111,21 @@ export const api = {
   deleteIncome: (id: number) => request<void>('DELETE', `/incomes/${id}`),
 
   listCategories: () => request<Category[]>('GET', '/categories'),
-  createCategory: (name: string) => request<Category>('POST', '/categories', { name }),
+  createCategory: (name: string, kind: CategoryKind = 'spending') => request<Category>('POST', '/categories', { name, kind }),
   deleteCategory: (id: number) => request<void>('DELETE', `/categories/${id}`),
 
   listBudgets: () => request<Budget[]>('GET', '/budgets'),
-  setBudget: (categoryId: number, monthly_limit: number | null) =>
-    request<Budget>('PUT', `/budgets/${categoryId}`, { monthly_limit }),
+  setBudget: (categoryId: number, monthly_limit: number | null, currency: Currency) =>
+    request<Budget>('PUT', `/budgets/${categoryId}`, { monthly_limit, currency }),
+
+  listGoals: () => request<Goal[]>('GET', '/goals'),
+  createGoal: (input: GoalInput) => request<Goal>('POST', '/goals', input),
+  updateGoal: (id: number, input: GoalInput) => request<Goal>('PUT', `/goals/${id}`, input),
+  deleteGoal: (id: number) => request<void>('DELETE', `/goals/${id}`),
+
+  getCurrency: () => request<CurrencySettings>('GET', '/currency'),
+  setCurrency: (main_currency: Currency, rate_override: number | null) =>
+    request<CurrencySettings>('PUT', '/currency', { main_currency, rate_override }),
 
   monthlyReport: (month?: string) =>
     request<MonthlyReport>('GET', `/reports/monthly${month ? `?month=${month}` : ''}`),
@@ -96,8 +133,8 @@ export const api = {
 
 export type AuthEvent = { at: number; event: string; ip: string | null; user_agent: string | null }
 
-export type Me = { username: string; is_admin: boolean; totp_enabled: boolean }
-export type User = Me & { id: number; created_at: number }
+export type Me = { username: string; is_admin: boolean; totp_enabled: boolean; main_currency: Currency }
+export type User = Omit<Me, 'main_currency'> & { id: number; created_at: number }
 
 const orNull = (code: string) => code || null // an empty code box means "no code"
 
@@ -131,39 +168,51 @@ export type Entry = {
   title: string
   amount: number
   date: string
+  currency: Currency
+  rate: number // IQD per USD on the day it was saved
   category_id?: number
   category?: string
 }
-export type EntryInput = { title: string; amount: number; date: string; category_id?: number }
+export type EntryInput = { title: string; amount: number; date: string; currency: Currency; category_id?: number }
 
 export const fromExpense = (e: Expense): Entry => ({
-  kind: 'expense', id: e.id, title: e.title, amount: e.price, date: e.spent_on,
+  kind: 'expense', id: e.id, title: e.title, amount: e.price, date: e.spent_on, currency: e.currency, rate: e.iqd_per_usd,
   category_id: e.category_id, category: e.category,
 })
 export const fromIncome = (i: Income): Entry => ({
-  kind: 'income', id: i.id, title: i.title, amount: i.amount, date: i.received_on,
+  kind: 'income', id: i.id, title: i.title, amount: i.amount, date: i.received_on, currency: i.currency, rate: i.iqd_per_usd,
 })
 
 export const entryApi = {
   expense: {
     list: async (f: Filters) => (await api.listExpenses(f)).map(fromExpense),
-    create: (x: EntryInput) => api.createExpense({ title: x.title, price: x.amount, spent_on: x.date, category_id: x.category_id! }),
+    create: (x: EntryInput) =>
+      api.createExpense({ title: x.title, price: x.amount, spent_on: x.date, currency: x.currency, category_id: x.category_id! }),
     update: (id: number, x: EntryInput) =>
-      api.updateExpense(id, { title: x.title, price: x.amount, spent_on: x.date, category_id: x.category_id! }),
+      api.updateExpense(id, { title: x.title, price: x.amount, spent_on: x.date, currency: x.currency, category_id: x.category_id! }),
     remove: api.deleteExpense,
   },
   income: {
     list: async (f: Filters) => (await api.listIncomes(f)).map(fromIncome),
-    create: (x: EntryInput) => api.createIncome({ title: x.title, amount: x.amount, received_on: x.date }),
-    update: (id: number, x: EntryInput) => api.updateIncome(id, { title: x.title, amount: x.amount, received_on: x.date }),
+    create: (x: EntryInput) => api.createIncome({ title: x.title, amount: x.amount, received_on: x.date, currency: x.currency }),
+    update: (id: number, x: EntryInput) =>
+      api.updateIncome(id, { title: x.title, amount: x.amount, received_on: x.date, currency: x.currency }),
     remove: api.deleteIncome,
   },
 }
 
 // ---------- formatting ----------
 
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
-export const money = (n: number) => usd.format(n)
+// "$1,234.50" and "IQD 25,000" (dinars are used without fractions)
+const FORMATS: Record<Currency, Intl.NumberFormat> = {
+  USD: new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }),
+  IQD: new Intl.NumberFormat('en-US', { style: 'currency', currency: 'IQD', minimumFractionDigits: 0, maximumFractionDigits: 0 }),
+}
+export const money = (n: number, currency: Currency = 'USD') => FORMATS[currency].format(n)
+
+// same maths as the server's rates.convert
+export const convert = (amount: number, from: Currency, to: Currency, iqdPerUsd: number) =>
+  from === to ? amount : to === 'USD' ? amount / iqdPerUsd : amount * iqdPerUsd
 
 // "2026-11" -> "November 2026"
 export const monthLabel = (month: string, style: 'long' | 'short' = 'long') =>

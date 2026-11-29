@@ -1,4 +1,5 @@
-import { categoryColor, dayLabel, money, type Entry } from '../api.ts'
+import { categoryColor, convert, dayLabel, money, type Entry } from '../api.ts'
+import { useMe } from '../me.ts'
 import { Icon } from './ui.tsx'
 
 type Props = {
@@ -14,6 +15,7 @@ export const entryKey = (e: Entry) => `${e.kind}-${e.id}`
 
 // Rows like a bank app: coloured icon, title, category and date, amount on the right.
 export default function TransactionList({ entries, onEdit, onDelete, empty = 'Nothing here yet.', leaving, fresh }: Props) {
+  const { main_currency: main } = useMe()
   if (entries.length === 0) return <p className="empty">{empty}</p>
   return (
     <div className="tx-list">
@@ -30,7 +32,12 @@ export default function TransactionList({ entries, onEdit, onDelete, empty = 'No
               <div className="muted small">{e.kind === 'income' ? 'Income' : e.category} · {dayLabel(e.date)}</div>
             </div>
             <div className={`tx-amount ${e.kind === 'income' ? 'positive' : ''}`}>
-              {e.kind === 'income' ? '+' : '−'}{money(e.amount)}
+              {e.kind === 'income' ? '+' : '−'}{money(e.amount, e.currency)}
+              {e.currency !== main && (
+                <div className="muted small" title={`at 1 USD = ${e.rate.toLocaleString()} IQD`}>
+                  ≈ {money(convert(e.amount, e.currency, main, e.rate), main)}
+                </div>
+              )}
             </div>
             {(onEdit || onDelete) && (
               <div className="tx-actions">

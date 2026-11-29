@@ -1,11 +1,11 @@
 import { Bar, Doughnut } from 'react-chartjs-2'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
-  api, categoryColor, fromExpense, fromIncome, money, monthLabel, monthRange, shiftMonth, type MonthlyReport,
+  api, categoryColor, fromExpense, fromIncome, money, monthLabel, monthRange, shiftMonth, type Currency, type MonthlyReport,
 } from '../api.ts'
 import { barAnimation, donutAnimation } from '../charts.ts'
 import TransactionList from '../components/TransactionList.tsx'
-import { Loading, Money, MonthSwitch, Progress } from '../components/ui.tsx'
+import { Icon, Loading, Money, MonthSwitch, Progress } from '../components/ui.tsx'
 import { useLoad } from '../useLoad.ts'
 
 const pct = (n: number) => `${Math.abs(n).toFixed(0)}%`
@@ -20,8 +20,9 @@ export default function Dashboard() {
 }
 
 function MonthView({ r }: { r: MonthlyReport }) {
+  const cur = r.currency
   const change = r.prev_total > 0 ? ((r.total - r.prev_total) / r.prev_total) * 100 : null
-  const rate = r.income > 0 ? (r.saved / r.income) * 100 : null
+  const leftShare = r.income > 0 ? (r.left / r.income) * 100 : null
   const budgeted = r.categories.filter((c) => c.monthly_limit !== null)
   const budgetTotal = budgeted.reduce((s, c) => s + c.monthly_limit!, 0)
   const budgetLeft = budgetTotal - budgeted.reduce((s, c) => s + c.total, 0)
@@ -30,7 +31,7 @@ function MonthView({ r }: { r: MonthlyReport }) {
     <div className="stack">
       <div className="page-head">
         <div>
-          <p className="muted small" style={{ margin: 0 }}>Overview</p>
+          <p className="muted small" style={{ margin: 0 }}>Overview · in {cur} · 1 USD = {r.iqd_per_usd.toLocaleString()} IQD</p>
           <h1>{monthLabel(r.month)}</h1>
         </div>
         <MonthSwitch month={r.month} prev={r.prev_month} next={r.next_month} to="/" />
@@ -39,14 +40,14 @@ function MonthView({ r }: { r: MonthlyReport }) {
       <div className="grid stats">
         <div className="card accent">
           <div className="spread">
-            <span className="stat-label muted">Saved</span>
-            {rate !== null && <span className="chip" title="Share of income saved">{rate.toFixed(0)}%</span>}
+            <span className="stat-label muted">Left</span>
+            {leftShare !== null && <span className="chip" title="Share of income not spent or put aside">{leftShare.toFixed(0)}%</span>}
           </div>
-          <div className="stat-value"><Money value={r.saved} /></div>
+          <div className="stat-value"><Money value={r.left} currency={cur} /></div>
         </div>
         <div className="card">
           <span className="stat-label">Income</span>
-          <div className="stat-value"><Money value={r.income} /></div>
+          <div className="stat-value"><Money value={r.income} currency={cur} /></div>
         </div>
         <div className="card">
           <div className="spread">
@@ -57,18 +58,11 @@ function MonthView({ r }: { r: MonthlyReport }) {
               </span>
             )}
           </div>
-          <div className="stat-value"><Money value={r.total} /></div>
+          <div className="stat-value"><Money value={r.total} currency={cur} /></div>
         </div>
         <div className="card">
-          <span className="stat-label">Budget left</span>
-          {budgeted.length ? (
-            <>
-              <div className={`stat-value ${budgetLeft < 0 ? 'negative' : ''}`}><Money value={budgetLeft} /></div>
-              <span className="muted small">of {money(budgetTotal)}</span>
-            </>
-          ) : (
-            <div className="stat-value small"><Link to="/budgets">Set budgets</Link></div>
-          )}
+          <span className="stat-label row" style={{ gap: 6 }}><Icon name="piggy" size={16} /> Put aside</span>
+          <div className="stat-value"><Money value={r.put_aside} currency={cur} /></div>
         </div>
       </div>
 
@@ -82,12 +76,18 @@ function MonthView({ r }: { r: MonthlyReport }) {
             <h2>Income vs spending</h2>
             <span className="muted small">Last 6 months</span>
           </div>
-          <SixMonths month={r.month} />
+          <SixMonths month={r.month} currency={cur} />
         </section>
         <section className="card span-5">
           <div className="card-head">
             <h2>Budgets</h2>
-            <Link to="/budgets" className="muted small">Manage</Link>
+            {budgeted.length > 0 ? (
+              <span className={`small ${budgetLeft < 0 ? 'negative' : 'muted'}`}>
+                {budgetLeft < 0 ? `${money(-budgetLeft, cur)} over` : `${money(budgetLeft, cur)} left`}
+              </span>
+            ) : (
+              <Link to="/budgets" className="muted small">Manage</Link>
+            )}
           </div>
           {budgeted.length === 0 ? (
             <p className="empty">No budgets yet. <Link to="/budgets">Set one</Link></p>
@@ -98,7 +98,7 @@ function MonthView({ r }: { r: MonthlyReport }) {
                   <div className="spread small" style={{ marginBottom: 6 }}>
                     <span className="row"><span className="dot" style={{ background: categoryColor(c.category_id) }} />{c.name}</span>
                     <span className="muted">
-                      <span className={c.total > c.monthly_limit! ? 'negative' : ''}>{money(c.total)}</span> / {money(c.monthly_limit!)}
+                      <span className={c.total > c.monthly_limit! ? 'negative' : ''}>{money(c.total, cur)}</span> / {money(c.monthly_limit!, cur)}
                     </span>
                   </div>
                   <Progress spent={c.total} limit={c.monthly_limit!} />
@@ -108,6 +108,13 @@ function MonthView({ r }: { r: MonthlyReport }) {
           )}
         </section>
         <section className="card span-7">
+          <div className="card-head">
+            <h2>Goals</h2>
+            <Link to="/goals" className="muted small">Manage</Link>
+          </div>
+          <GoalsSummary />
+        </section>
+        <section className="card" style={{ gridColumn: '1 / -1' }}>
           <div className="card-head">
             <h2>Recent transactions</h2>
             <div className="row small">
@@ -122,8 +129,28 @@ function MonthView({ r }: { r: MonthlyReport }) {
   )
 }
 
+function GoalsSummary() {
+  const goals = useLoad(api.listGoals)
+  if (goals.error) return <p role="alert" className="error">{goals.error}</p>
+  if (!goals.data) return <Loading />
+  if (goals.data.length === 0) return <p className="empty">No goals yet. <Link to="/goals">Set a savings goal</Link></p>
+  return (
+    <div className="stack">
+      {goals.data.map((g) => (
+        <div key={g.id}>
+          <div className="spread small" style={{ marginBottom: 6 }}>
+            <span className="row"><Icon name="flag" size={14} />{g.name}</span>
+            <span className="muted">{money(g.saved, g.currency)} / {money(g.target, g.currency)}</span>
+          </div>
+          <Progress spent={g.saved} limit={g.target} goal />
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function SpendingDonut({ r }: { r: MonthlyReport }) {
-  const spent = r.categories.filter((c) => c.total > 0)
+  const spent = r.categories.filter((c) => c.total > 0 && c.kind === 'spending')
   if (spent.length === 0) return <p className="empty">Nothing spent this month.</p>
   return (
     <>
@@ -141,7 +168,7 @@ function SpendingDonut({ r }: { r: MonthlyReport }) {
         />
         <div className="donut-center">
           <span className="muted small">Spent</span>
-          <strong><Money value={r.total} /></strong>
+          <strong><Money value={r.total} currency={r.currency} /></strong>
         </div>
       </div>
       <div className="legend small">
@@ -149,7 +176,7 @@ function SpendingDonut({ r }: { r: MonthlyReport }) {
           <div key={c.category_id}>
             <span className="dot" style={{ background: categoryColor(c.category_id) }} />
             <span>{c.name}</span>
-            <strong>{money(c.total)}</strong>
+            <strong>{money(c.total, r.currency)}</strong>
           </div>
         ))}
       </div>
@@ -157,10 +184,10 @@ function SpendingDonut({ r }: { r: MonthlyReport }) {
   )
 }
 
-function SixMonths({ month }: { month: string }) {
+function SixMonths({ month, currency }: { month: string; currency: Currency }) {
   const months = [-5, -4, -3, -2, -1, 0].map((n) => shiftMonth(month, n))
   // shortcut: 6 report calls; a dedicated /api/reports/trend endpoint would be one call if this ever feels slow
-  const reports = useLoad(() => Promise.all(months.map((m) => api.monthlyReport(m))), [month])
+  const reports = useLoad(() => Promise.all(months.map((m) => api.monthlyReport(m))), [month, currency])
   if (reports.error) return <p role="alert" className="error">{reports.error}</p>
   if (!reports.data) return <div className="bar-chart"><Loading lines={4} /></div>
   return (
@@ -177,7 +204,7 @@ function SixMonths({ month }: { month: string }) {
           maintainAspectRatio: false,
           animation: barAnimation,
           plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8 } } },
-          scales: { x: { grid: { display: false } }, y: { ticks: { callback: (v) => money(Number(v)).replace('.00', '') } } },
+          scales: { x: { grid: { display: false } }, y: { ticks: { callback: (v) => money(Number(v), currency).replace('.00', '') } } },
         }}
       />
     </div>

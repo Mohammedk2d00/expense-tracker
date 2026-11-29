@@ -39,7 +39,8 @@ def seed(c, name):
 def test_new_person_signs_in_with_password_only(client):
     add_guest(client)
     guest = sign_in_guest()
-    assert guest.get("/api/auth/me").json() == {"username": GUEST, "is_admin": False, "totp_enabled": False}
+    assert guest.get("/api/auth/me").json() == {"username": GUEST, "is_admin": False, "totp_enabled": False,
+                                                "main_currency": "USD"}
 
 
 def test_admin_still_needs_the_code(anon, owner_secret):

@@ -1,0 +1,71 @@
+"""Live USD -> IQD exchange rate.
+
+The free sources publish the official rate once a day, so we ask at most once an hour and keep the answer in the
+database (one row). If every source is down we keep using the last rate we got; if we never got one, a fallback.
+"""
+import time
+from email.utils import parsedate_to_datetime
+
+import httpx
+
+REFRESH_SECONDS = 3600          # ask the sources at most once an hour
+RETRY_SECONDS = 300             # if they are all down, try again in 5 minutes, not on every request
+FALLBACK_RATE = 1500.0          # only used if no source has ever answered
+SANE = (500, 5000)              # IQD per USD; anything outside this is a broken answer, not a rate
+
+SOURCES = [
+    ("Central Bank of Iraq", "https://api.frankfurter.dev/v2/rate/USD/IQD?providers=CBI",
+     lambda d: (d["rate"], d["date"])),
+    ("ExchangeRate-API", "https://open.er-api.com/v6/latest/USD",
+     lambda d: (d["rates"]["IQD"], parsedate_to_datetime(d["time_last_update_utc"]).date().isoformat())),
+]
+
+
+def fetch_live():
+    """(rate, source name, date of the rate) from the first source that answers sensibly, or None."""
+    for name, url, parse in SOURCES:
+        try:
+            response = httpx.get(url, timeout=5)
+            response.raise_for_status()
+            rate, as_of = parse(response.json())
+            rate = float(rate)
+            if SANE[0] < rate < SANE[1]:
+                return rate, name, str(as_of)
+        except Exception:  # any network, format or parsing problem: try the next source
+            continue
+    return None
+
+
+def live_rate(conn) -> dict:
+    """{"rate", "source", "as_of"}: the cached rate, refreshed when it is more than an hour old."""
+    now = int(time.time())
+    row = conn.execute("SELECT iqd_per_usd, source, as_of, fetched_at FROM exchange_rate WHERE id = 1").fetchone()
+    if row is None or now - row["fetched_at"] >= REFRESH_SECONDS:
+        fresh = fetch_live()
+        if fresh:
+            conn.execute("""INSERT INTO exchange_rate (id, iqd_per_usd, source, as_of, fetched_at) VALUES (1, ?, ?, ?, ?)
+                            ON CONFLICT(id) DO UPDATE SET iqd_per_usd = excluded.iqd_per_usd, source = excluded.source,
+                            as_of = excluded.as_of, fetched_at = excluded.fetched_at""", (*fresh, now))
+            conn.commit()
+            return {"rate": fresh[0], "source": fresh[1], "as_of": fresh[2]}
+        if row is not None:  # sources down: keep the last good rate, retry a bit later
+            conn.execute("UPDATE exchange_rate SET fetched_at = ? WHERE id = 1", (now - REFRESH_SECONDS + RETRY_SECONDS,))
+            conn.commit()
+    if row is None:
+        return {"rate": FALLBACK_RATE, "source": "fallback (no source reachable yet)", "as_of": ""}
+    return {"rate": row["iqd_per_usd"], "source": row["source"], "as_of": row["as_of"]}
+
+
+def effective_rate(conn, user) -> float:
+    """The rate this person's numbers use: their own rate if they set one, otherwise the live one."""
+    return user["rate_override"] or live_rate(conn)["rate"]
+
+
+def convert(amount: float, from_currency: str, to_currency: str, iqd_per_usd: float) -> float:
+    if from_currency == to_currency:
+        return amount
+    return amount / iqd_per_usd if to_currency == "USD" else amount * iqd_per_usd
+
+
+def round_money(amount: float, currency: str) -> float:
+    return round(amount) if currency == "IQD" else round(amount, 2)  # dinars are used without fractions

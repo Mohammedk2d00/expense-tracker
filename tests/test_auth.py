@@ -64,7 +64,7 @@ def test_every_api_route_is_protected(anon):
 def test_sign_in_sets_a_locked_down_cookie(anon, owner_secret):
     response = login(anon, owner_secret)
     assert response.status_code == 200
-    assert response.json() == {"username": OWNER, "is_admin": True, "totp_enabled": True}
+    assert response.json() == {"username": OWNER, "is_admin": True, "totp_enabled": True, "main_currency": "USD"}
     cookie = response.headers["set-cookie"]
     for flag in ["__Secure-session=", "HttpOnly", "Secure", "SameSite=strict", "Path=/", "Max-Age=604800"]:
         assert flag.lower() in cookie.lower(), flag

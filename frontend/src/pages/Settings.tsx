@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { authApi, usersApi, type Me, type User } from '../api.ts'
-import { Icon, Loading, useToast } from '../components/ui.tsx'
+import { api, authApi, CURRENCIES, usersApi, type Currency, type Me, type User } from '../api.ts'
+import { Icon, Loading, Segmented, useToast } from '../components/ui.tsx'
 import { useLoad } from '../useLoad.ts'
 
 const EVENT_LABELS: Record<string, string> = {
@@ -84,6 +84,10 @@ export default function Settings({ me, onChange, onSignedOut }: {
           <div className="card-head"><h2>Two-factor sign-in</h2></div>
           <TwoFactor me={me} onDone={(text) => { toast(text); refreshMe(); activity.reload() }} />
         </section>
+        <section className="card" style={{ gridColumn: '1 / -1' }}>
+          <div className="card-head"><h2>Currency</h2></div>
+          <CurrencySettings onDone={(text) => { toast(text); refreshMe() }} />
+        </section>
         <section className="card span-5">
           <div className="card-head"><h2>Change password</h2></div>
           <ChangePassword needsCode={me.totp_enabled} onDone={() => { toast('Password changed'); activity.reload() }} />
@@ -116,6 +120,68 @@ export default function Settings({ me, onChange, onSignedOut }: {
             <People onChange={activity.reload} />
           </section>
         )}
+      </div>
+    </div>
+  )
+}
+
+// main currency for totals, the live USD->IQD rate, and an optional own rate (e.g. the market rate)
+function CurrencySettings({ onDone }: { onDone: (text: string) => void }) {
+  const settings = useLoad(api.getCurrency)
+  const [own, setOwn] = useState<string>()
+  const [error, setError] = useState<string>()
+
+  async function save(main: Currency, rate: number | null, text: string) {
+    setError(undefined)
+    try {
+      await api.setCurrency(main, rate)
+      setOwn(undefined)
+      settings.reload()
+      onDone(text)
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+
+  if (settings.error) return <p role="alert" className="error">{settings.error}</p>
+  if (!settings.data) return <Loading />
+  const s = settings.data
+  const ownValue = own ?? (s.rate_override?.toString() ?? '')
+
+  return (
+    <div className="grid dash" style={{ alignItems: 'start' }}>
+      <div className="stack span-5">
+        <div className="spread">
+          <span>Show totals, charts and budgets in</span>
+          <Segmented label="Main currency" value={s.main_currency} options={CURRENCIES}
+                     onChange={(c) => save(c, s.rate_override, `Totals now in ${c}`)} />
+        </div>
+        <p className="muted small" style={{ margin: 0 }}>
+          Each entry keeps its own currency and the rate of the day it was saved, so past months don't change when the rate moves.
+        </p>
+      </div>
+      <div className="stack span-7">
+        <div>
+          <div className="stat-label">Rate in use</div>
+          <div className="stat-value" style={{ marginTop: 2 }}>1 USD = {s.iqd_per_usd.toLocaleString()} IQD</div>
+          <span className="muted small">
+            {s.rate_override
+              ? `Your own rate. Live official rate: ${s.live.rate.toLocaleString()} IQD`
+              : `Live: ${s.live.source}${s.live.as_of ? `, ${s.live.as_of}` : ''} (checked hourly)`}
+          </span>
+        </div>
+        <form className="row" onSubmit={(e: FormEvent) => {
+          e.preventDefault()
+          save(s.main_currency, ownValue ? Number(ownValue) : null, ownValue ? 'Using your own rate' : 'Using the live rate')
+        }}>
+          <input className="input" type="number" step="0.01" min="501" max="4999" placeholder="Own rate, e.g. 1500"
+                 aria-label="Own rate in IQD per USD" value={ownValue} onChange={(e) => setOwn(e.target.value)} />
+          <button className="btn">Use my rate</button>
+          {s.rate_override && (
+            <button type="button" className="btn" onClick={() => save(s.main_currency, null, 'Using the live rate')}>Use live rate</button>
+          )}
+        </form>
+        {error && <p role="alert" className="error small">{error}</p>}
       </div>
     </div>
   )

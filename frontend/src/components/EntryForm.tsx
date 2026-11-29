@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import type { Category, Entry, EntryInput } from '../api.ts'
+import { CURRENCIES, type Category, type Currency, type Entry, type EntryInput } from '../api.ts'
+import { useMe } from '../me.ts'
+import { Segmented } from './ui.tsx'
 
 type Props = {
   categories?: Category[] // given for expenses, left out for income
@@ -12,10 +14,12 @@ const today = () => new Date().toISOString().slice(0, 10)
 
 // Add or edit one expense or income (inside a Modal).
 export default function EntryForm({ categories, initial, submitLabel, onSubmit }: Props) {
+  const { main_currency } = useMe()
   const [title, setTitle] = useState(initial?.title ?? '')
   const [amount, setAmount] = useState(initial ? String(initial.amount) : '')
   const [date, setDate] = useState(initial?.date ?? today())
   const [categoryId, setCategoryId] = useState(initial?.category_id ? String(initial.category_id) : '')
+  const [currency, setCurrency] = useState<Currency>(initial?.currency ?? main_currency)
   const [error, setError] = useState<string>()
   const [saving, setSaving] = useState(false)
 
@@ -28,6 +32,7 @@ export default function EntryForm({ categories, initial, submitLabel, onSubmit }
         title,
         amount: Number(amount),
         date,
+        currency,
         ...(categories ? { category_id: Number(categoryId) } : {}),
       })
     } catch (err) {
@@ -44,11 +49,12 @@ export default function EntryForm({ categories, initial, submitLabel, onSubmit }
                placeholder={categories ? 'e.g. Groceries' : 'e.g. Salary'} />
       </label>
       <div className="form-row">
-        <label className="field">
-          Amount ($)
-          <input type="number" step="0.01" min="0.01" value={amount} onChange={(e) => setAmount(e.target.value)}
-                 required placeholder="0.00" />
-        </label>
+        <div className="field">
+          <span className="spread">Amount <Segmented label="Currency" value={currency} options={CURRENCIES} onChange={setCurrency} /></span>
+          <input type="number" step={currency === 'IQD' ? 1 : 0.01} min={currency === 'IQD' ? 1 : 0.01} value={amount}
+                 onChange={(e) => setAmount(e.target.value)} required placeholder={currency === 'IQD' ? '25000' : '0.00'}
+                 aria-label="Amount" />
+        </div>
         <label className="field">
           Date
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />

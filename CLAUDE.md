@@ -20,11 +20,16 @@ Changed 2026-11-28: **finishing fast is the goal; learning is no longer a goal.*
   React Router and Chart.js, styled by our own `frontend/src/theme.css` (dark theme, lime accent, CSS variables;
   no CSS framework). Python venv in `.venv/`.
 - `main.py`: the whole backend (DB helper, migrations, Pydantic models, `/api/...` routes, auth guard, security headers).
-- `auth.py`: password hashing (scrypt), TOTP 2FA, sessions, lockout, audit log. `manage.py`: account CLI. At the end it serves
+- `auth.py`: password hashing (scrypt), TOTP 2FA, sessions, lockout, audit log. `manage.py`: account CLI.
+- `rates.py`: live USD->IQD rate (Frankfurter/CBI, fallback open.er-api.com; cached 1 h in `exchange_rate`), `convert`.
+  Currencies: every expense/income has `currency` (USD|IQD) and `iqd_per_usd` = the rate on the day it was saved
+  (never changed later). Reports convert into the person's `main_currency`; a person may set `rate_override`.
+  Savings categories (`kind = 'savings'`) count as "put aside", not spending; goals track one savings category.
+  Tests stub `rates.fetch_live` (conftest) so they never call the internet. At the end it serves
   the built React app from `frontend/dist`, with unknown non-`/api` paths falling back to `index.html`.
 - `frontend/src/`: `api.ts` (every API call, types, formatting, category colours), `useLoad.ts` (data-loading hook),
   `charts.ts`, `components/` (`ui.tsx` icons/Money/Modal/Progress, `EntryForm.tsx`, `TransactionList.tsx`),
-  `pages/` (Dashboard, Ledger = Expenses and Income, Budgets, Categories).
+  `pages/` (Dashboard, Ledger = Expenses and Income, Budgets, Goals, Categories, Settings, Login); `me.ts` = signed-in person context.
 - The Jinja2 pages (`templets/`) were removed on 2026-11-28 when React replaced them.
 - `tests/`: pytest suite against the API; `conftest.py` gives each test a fresh temporary database and an admin
   ("client" = signed in, "anon" = not signed in).

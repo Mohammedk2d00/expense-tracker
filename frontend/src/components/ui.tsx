@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { money, monthLabel } from '../api.ts'
+import { money, monthLabel, type Currency } from '../api.ts'
 
 // People who turn on "reduce motion" in their system settings get no animations.
 export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -26,6 +26,8 @@ const PATHS = {
   lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
   logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
   wallet: 'M3 7a2 2 0 0 1 2-2h13v4M3 7v10a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2zM16 14h.01',
+  flag: 'M5 21V4h11l-1.5 4L16 12H5',
+  piggy: 'M5 11a7 6 0 0 1 12-3h2v3l2 1v3h-2l-2 3v2h-3v-1.5H9V20H6v-2.5A6 6 0 0 1 5 11zM15 10h.01',
 }
 export type IconName = keyof typeof PATHS
 
@@ -64,14 +66,33 @@ export function useCountUp(target: number, duration = 800) {
   return shown
 }
 
-// "$1,234" with the cents dimmed; counts up when it appears or changes
-export function Money({ value, className }: { value: number; className?: string }) {
-  const [whole, cents] = money(useCountUp(value)).split('.')
+// "$1,234" with the cents dimmed, or "IQD 25,000"; counts up when it appears or changes
+export function Money({ value, currency = 'USD', className }: { value: number; currency?: Currency; className?: string }) {
+  const [whole, cents] = money(useCountUp(value), currency).split('.')
   return (
-    <span className={className} aria-label={money(value)}>
+    <span className={className} aria-label={money(value, currency)}>
       {whole}
-      <span className="cents">.{cents}</span>
+      {cents && <span className="cents">.{cents}</span>}
     </span>
+  )
+}
+
+// two-option switch, e.g. USD | IQD
+export function Segmented<T extends string>({ value, options, onChange, label }: {
+  value: T
+  options: readonly T[]
+  onChange: (v: T) => void
+  label: string
+}) {
+  return (
+    <div className="segmented" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button type="button" key={o} role="radio" aria-checked={o === value} className={o === value ? 'active' : ''}
+                onClick={() => onChange(o)}>
+          {o}
+        </button>
+      ))}
+    </div>
   )
 }
 
@@ -130,10 +151,11 @@ export function Modal({ open, title, onClose, children }: {
 
 // ---------- budget progress bar: grows in; lime, amber from 80%, red when over ----------
 
-export function Progress({ spent, limit }: { spent: number; limit: number }) {
+export function Progress({ spent, limit, goal = false }: { spent: number; limit: number; goal?: boolean }) {
   const ratio = spent / limit
+  const tone = goal ? '' : ratio > 1 ? 'over' : ratio >= 0.8 ? 'warn' : '' // for a goal, more is good
   return (
-    <div className={`progress ${ratio > 1 ? 'over' : ratio >= 0.8 ? 'warn' : ''}`} role="progressbar"
+    <div className={`progress ${tone}`} role="progressbar"
          aria-valuenow={Math.round(ratio * 100)} aria-valuemin={0} aria-valuemax={100}>
       <div style={{ width: `${Math.min(ratio, 1) * 100}%` }} />
     </div>

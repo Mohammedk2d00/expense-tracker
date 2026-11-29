@@ -28,7 +28,8 @@ def titles(client, query=""):
 def test_create_and_get(client):
     response = add(client)
     assert response.status_code == 201
-    expected = {"id": 1, "title": "Pizza", "price": 12.5, "category_id": 1, "category": "food", "spent_on": "2026-11-20"}
+    expected = {"id": 1, "title": "Pizza", "price": 12.5, "category_id": 1, "category": "food", "spent_on": "2026-11-20",
+                "currency": "USD", "iqd_per_usd": 1500.0}
     assert response.json() == expected
     assert client.get("/api/expenses/1").json() == expected
 
@@ -88,9 +89,10 @@ def test_update_rejects_bad_input(client):
 # --- categories ---
 
 def test_categories(client):
-    assert add_category(client, "Food").json() == {"id": 1, "name": "Food"}
+    assert add_category(client, "Food").json() == {"id": 1, "name": "Food", "kind": "spending"}
     add_category(client, "  transport ")  # spaces trimmed
-    assert client.get("/api/categories").json() == [{"id": 1, "name": "Food"}, {"id": 2, "name": "transport"}]
+    assert client.get("/api/categories").json() == [{"id": 1, "name": "Food", "kind": "spending"},
+                                                    {"id": 2, "name": "transport", "kind": "spending"}]
 
 
 def test_duplicate_category_rejected(client):
@@ -194,10 +196,10 @@ def test_monthly_report_totals(client):
         client.post("/api/expenses", json={"title": title, "price": price, "category_id": cat, "spent_on": day})
     # by hand: food 10 + 5.25 = 15.25, transport 2 + 1.5 = 3.50, total 18.75 (Oct 31 and Dec 1 left out)
     assert report(client, "2026-11").json() == {
-        "month": "2026-11", "prev_month": "2026-10", "next_month": "2026-12", "total": 18.75,
-        "prev_total": 100, "income": 0, "saved": -18.75,
-        "categories": [{"category_id": 1, "name": "food", "n": 2, "total": 15.25, "monthly_limit": None},
-                       {"category_id": 2, "name": "transport", "n": 2, "total": 3.5, "monthly_limit": None}],
+        "month": "2026-11", "prev_month": "2026-10", "next_month": "2026-12", "currency": "USD", "iqd_per_usd": 1500.0,
+        "total": 18.75, "prev_total": 100, "income": 0, "put_aside": 0, "left": -18.75,
+        "categories": [{"category_id": 1, "name": "food", "kind": "spending", "n": 2, "total": 15.25, "monthly_limit": None},
+                       {"category_id": 2, "name": "transport", "kind": "spending", "n": 2, "total": 3.5, "monthly_limit": None}],
     }
 
 
@@ -236,12 +238,13 @@ def test_report_shows_budgets(client):
     rows = {c["name"]: c for c in report(client, "2026-11").json()["categories"]}
     assert rows["food"]["total"] > rows["food"]["monthly_limit"]              # 12 > 10: over budget
     assert rows["transport"]["total"] <= rows["transport"]["monthly_limit"]   # 2 <= 50
-    assert rows["rent"] == {"category_id": 3, "name": "rent", "n": 0, "total": 0, "monthly_limit": 500}  # shown with no spending
+    assert rows["rent"] == {"category_id": 3, "name": "rent", "kind": "spending", "n": 0, "total": 0,
+                            "monthly_limit": 500}  # shown with no spending
 
 
 def test_budget_set_update_remove(client):
     add_category(client, "food")
-    assert client.get("/api/budgets").json() == [{"category_id": 1, "name": "food", "monthly_limit": None}]
+    assert client.get("/api/budgets").json() == [{"category_id": 1, "name": "food", "monthly_limit": None, "currency": None}]
     assert set_budget(client, 1, 10).json()["monthly_limit"] == 10
     assert set_budget(client, 1, 25).json()["monthly_limit"] == 25  # second save updates, not duplicates
     assert set_budget(client, 1, None).json()["monthly_limit"] is None  # null removes
@@ -278,7 +281,8 @@ INCOME = {"title": "Salary", "amount": 2500, "received_on": "2026-11-01"}
 def test_income_crud(client):
     response = client.post("/api/incomes", json=INCOME)
     assert response.status_code == 201
-    assert response.json() == {"id": 1, "title": "Salary", "amount": 2500, "received_on": "2026-11-01"}
+    assert response.json() == {"id": 1, "title": "Salary", "amount": 2500, "received_on": "2026-11-01",
+                               "currency": "USD", "iqd_per_usd": 1500.0}
     assert client.put("/api/incomes/1", json={**INCOME, "amount": 2600}).json()["amount"] == 2600
     assert client.get("/api/incomes/1").json()["amount"] == 2600
     assert client.delete("/api/incomes/1").status_code == 204
@@ -310,4 +314,4 @@ def test_report_income_and_saved(client):
     client.post("/api/incomes", json=INCOME)                                         # Nov 2500
     client.post("/api/incomes", json={**INCOME, "amount": 99, "received_on": "2026-12-01"})  # not in Nov
     r = report(client, "2026-11").json()
-    assert (r["income"], r["total"], r["saved"], r["prev_total"]) == (2500, 400, 2100, 250)
+    assert (r["income"], r["total"], r["left"], r["prev_total"]) == (2500, 400, 2100, 250)

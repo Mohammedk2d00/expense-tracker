@@ -133,7 +133,7 @@ def session_user(conn, token: str | None):
     if not token:
         return None
     key = _token_hash(token)
-    row = conn.execute("""SELECT s.created_at, s.last_seen, u.id, u.username, u.is_admin, u.totp_enabled FROM sessions s
+    row = conn.execute("""SELECT s.created_at, s.last_seen, u.id, u.username, u.is_admin, u.totp_enabled, u.main_currency, u.rate_override FROM sessions s
                           JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?""", (key,)).fetchone()
     if row is None:
         return None

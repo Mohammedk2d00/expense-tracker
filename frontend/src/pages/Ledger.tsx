@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, entryApi, type Entry, type Filters } from '../api.ts'
+import { api, convert, entryApi, type Entry, type Filters } from '../api.ts'
+import { useMe } from '../me.ts'
 import EntryForm from '../components/EntryForm.tsx'
 import TransactionList, { entryKey } from '../components/TransactionList.tsx'
 import { Icon, Loading, Modal, Money, useToast, wait } from '../components/ui.tsx'
@@ -49,8 +50,10 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
     }
   }
 
+  const { main_currency: main } = useMe()
   const rows = entries.data ?? []
-  const total = rows.reduce((sum, e) => sum + e.amount, 0)
+  // mixed USD and IQD rows: the total is in the main currency, each row converted with its own day's rate
+  const total = rows.reduce((sum, e) => sum + convert(e.amount, e.currency, main, e.rate), 0)
   const noCategories = isExpense && categories.data?.length === 0
 
   return (
@@ -60,7 +63,7 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
           <p className="muted small" style={{ margin: 0 }}>
             {params.size ? 'Filtered total' : 'All time'} · {rows.length} {rows.length === 1 ? 'entry' : 'entries'}
           </p>
-          <h1>{isExpense ? 'Expenses' : 'Income'} <Money value={total} className={isExpense ? 'muted' : 'positive'} /></h1>
+          <h1>{isExpense ? 'Expenses' : 'Income'} <Money value={total} currency={main} className={isExpense ? 'muted' : 'positive'} /></h1>
         </div>
         <button className="btn btn-primary" onClick={() => setEditing('new')} disabled={noCategories}>
           <Icon name="plus" /> Add {label}
@@ -78,7 +81,7 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
             {categories.data?.map((c) => (
               <button key={c.id} className={`pill ${filters.category === String(c.id) ? 'active' : ''}`}
                       onClick={() => setFilter('category', String(c.id))}>
-                {c.name}
+                {c.kind === 'savings' && <Icon name="piggy" size={14} />} {c.name}
               </button>
             ))}
           </div>

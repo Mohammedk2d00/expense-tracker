@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 import auth
 import main
+import rates
 
 OWNER, PASSWORD = "owner", "correct horse battery staple"
 
@@ -22,6 +23,7 @@ def anon(tmp_path, monkeypatch):
     # tmp_path = a new empty folder pytest creates for this one test
     monkeypatch.setattr(main, "DB_PATH", str(tmp_path / "test.db"))
     monkeypatch.setattr(auth, "SCRYPT_N", 2**4)  # real hashing is deliberately slow; tests use a tiny cost
+    monkeypatch.setattr(rates, "fetch_live", lambda: (1500.0, "test", "2026-11-29"))  # never call the real rate APIs
     main.run_migrations()
     # TestClient sends requests straight to the app, no server needed. https:// because the session cookie
     # is Secure (HTTPS only). follow_redirects=False so tests can check a redirect itself.

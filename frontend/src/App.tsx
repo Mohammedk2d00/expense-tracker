@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { authApi, type Me } from './api.ts'
+import { MeContext } from './me.ts'
 import { Icon, Intro, ToastProvider, type IconName } from './components/ui.tsx'
 import Budgets from './pages/Budgets.tsx'
 import Categories from './pages/Categories.tsx'
 import Dashboard from './pages/Dashboard.tsx'
+import Goals from './pages/Goals.tsx'
 import Ledger from './pages/Ledger.tsx'
 import Login from './pages/Login.tsx'
 import Settings from './pages/Settings.tsx'
@@ -14,6 +16,7 @@ const NAV: [string, string, IconName][] = [
   ['/expenses', 'Expenses', 'list'],
   ['/income', 'Income', 'income'],
   ['/budgets', 'Budgets', 'target'],
+  ['/goals', 'Goals', 'flag'],
   ['/categories', 'Categories', 'tag'],
 ]
 
@@ -34,7 +37,11 @@ export default function App() {
     <ToastProvider>
       <Intro onDone={finishIntro} />
       {introDone && user === null && <Login onSignedIn={setUser} />}
-      {introDone && user && <Shell me={user} onChange={setUser} onSignedOut={() => setUser(null)} />}
+      {introDone && user && (
+        <MeContext.Provider value={user}>
+          <Shell me={user} onChange={setUser} onSignedOut={() => setUser(null)} />
+        </MeContext.Provider>
+      )}
     </ToastProvider>
   )
 }
@@ -74,6 +81,7 @@ function Shell({ me, onChange, onSignedOut }: { me: Me; onChange: (me: Me) => vo
           <Route path="/expenses" element={<Ledger kind="expense" />} />
           <Route path="/income" element={<Ledger kind="income" />} />
           <Route path="/budgets" element={<Budgets />} />
+          <Route path="/goals" element={<Goals />} />
           <Route path="/categories" element={<Categories />} />
           <Route path="/settings" element={<Settings me={me} onChange={onChange} onSignedOut={onSignedOut} />} />
           <Route path="/reports" element={<Navigate to="/" replace />} />
