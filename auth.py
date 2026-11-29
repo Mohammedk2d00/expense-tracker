@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 import struct
+import threading
 import time
 from urllib.parse import quote
 
@@ -19,6 +20,14 @@ from urllib.parse import quote
 # raised later without breaking existing passwords. (Tests lower SCRYPT_N to stay fast.)
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**17, 8, 1
 MIN_PASSWORD, MAX_PASSWORD = 12, 256
+# Each hash needs ~128 MB. At most 2 run at once, so a flood of sign-in attempts queues up instead of
+# exhausting the server's memory (the service is also capped with MemoryMax in systemd).
+HASH_SLOTS = threading.BoundedSemaphore(2)
+
+
+def _scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
+    with HASH_SLOTS:
+        return hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, maxmem=256 * 1024 * 1024, dklen=32)
 
 
 def _b64(data: bytes) -> str:
@@ -27,16 +36,14 @@ def _b64(data: bytes) -> str:
 
 def hash_password(password: str) -> str:
     salt = os.urandom(16)  # a fresh random salt per password: equal passwords never get equal hashes
-    key = hashlib.scrypt(password.encode(), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P,
-                         maxmem=256 * 1024 * 1024, dklen=32)
+    key = _scrypt(password, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P)
     return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${_b64(salt)}${_b64(key)}"
 
 
 def verify_password(password: str, stored: str) -> bool:
     try:
         _, n, r, p, salt, key = stored.split("$")
-        candidate = hashlib.scrypt(password.encode(), salt=base64.b64decode(salt), n=int(n), r=int(r), p=int(p),
-                                   maxmem=256 * 1024 * 1024, dklen=32)
+        candidate = _scrypt(password, base64.b64decode(salt), int(n), int(r), int(p))
     except (ValueError, TypeError):
         return False
     return hmac.compare_digest(candidate, base64.b64decode(key))  # constant time: no clues from timing

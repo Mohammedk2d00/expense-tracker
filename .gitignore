@@ -3,3 +3,6 @@ __pycache__/
 *.dp
 *.db
 
+
+# personal, server-specific notes for Claude (never pushed)
+CLAUDE.local.md

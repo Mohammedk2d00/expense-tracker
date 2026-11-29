@@ -1,11 +1,11 @@
-# Expense Tracker (has its own login with 2FA): internet -> Funnel :10000 -> Caddy :8099 -> host 172.18.0.1:8110.
-# Copied into <proxy-config>/ (imported by the :8099 site). Caddy strips /expenses before passing on.
+# Caddy snippet: serves the app at https://<your-host>/expenses/ by passing requests to the service.
+# Put it inside your site block. Caddy strips /expenses before passing requests on; the app sets its cookie path itself.
 redir /expenses /expenses/
 handle_path /expenses/* {
 	request_body {
 		max_size 1MB
 	}
-	reverse_proxy 172.18.0.1:8110 {
+	reverse_proxy 127.0.0.1:8110 {
 		header_up X-Forwarded-Prefix /expenses
 	}
 }

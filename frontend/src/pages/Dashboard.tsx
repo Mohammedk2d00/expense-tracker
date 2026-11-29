@@ -1,7 +1,7 @@
 import { Bar, Doughnut } from 'react-chartjs-2'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
-  api, categoryColor, fromExpense, fromIncome, money, monthLabel, monthRange, shiftMonth, type Currency, type MonthlyReport,
+  api, categoryColor, fromExpense, rateLabel, fromIncome, money, monthLabel, monthRange, shiftMonth, type Currency, type MonthlyReport,
 } from '../api.ts'
 import { barAnimation, donutAnimation } from '../charts.ts'
 import TransactionList from '../components/TransactionList.tsx'
@@ -31,7 +31,7 @@ function MonthView({ r }: { r: MonthlyReport }) {
     <div className="stack">
       <div className="page-head">
         <div>
-          <p className="muted small" style={{ margin: 0 }}>Overview · in {cur} · 1 USD = {r.iqd_per_usd.toLocaleString()} IQD</p>
+          <p className="muted small" style={{ margin: 0 }}>Overview · in {cur} · 1 USD = {rateLabel(r.iqd_per_usd)} IQD</p>
           <h1>{monthLabel(r.month)}</h1>
         </div>
         <MonthSwitch month={r.month} prev={r.prev_month} next={r.next_month} to="/" />

@@ -3,8 +3,10 @@
 Read this and `PROGRESS.md` at the start of every session, on any machine.
 
 ## Source of truth
-- Features, scope, schedule and data model: the Notion page **"Expense Tracker — PRD"**
-  ((private Notion page)). Don't restate it here; read it when a feature is discussed.
+- Features, scope, schedule and data model: the private Notion page **"Expense Tracker — PRD"** (link in
+  `CLAUDE.local.md`). Don't restate it here; read it when a feature is discussed.
+- Server-specific details (live URL, paths, install command) live in **`CLAUDE.local.md`**, which is git-ignored.
+  **This repo is public: never commit hostnames, IPs, personal paths, emails or secrets.**
 - Where we are: `PROGRESS.md`. Update it at the end of every session (status, session log, next step).
 
 ## How we work
@@ -51,10 +53,9 @@ cd frontend && npm run build && cd ..
 fastapi run main.py                  # app + API on http://127.0.0.1:8000
 ```
 
-## Deployment (home server)
-- Live at https://<your-host>:10000/expenses/ : Tailscale Funnel :10000 -> Caddy :8099
-  (`<proxy-config>/expenses.caddy`, copy of `deploy/expenses.caddy`) -> systemd service
-  `expense-tracker` on 172.18.0.1:8110 (`deploy/expense-tracker.service`, installed by `sudo bash deploy/install.sh`).
+## Deployment
+- Behind a reverse proxy (Caddy snippet: `deploy/expenses.caddy`) at a path prefix (`/expenses`), as a sandboxed systemd
+  service rendered from `deploy/expense-tracker.service.in` by `sudo ... bash deploy/install.sh` (see its header).
 - **Real data:** `~/.local/share/expense-tracker/tracker.db` (not the `tracker.db` in this folder).
 - Accounts: the first account is the **admin** (2FA required). The admin creates other people on the Settings page
   (no public sign-up); for them 2FA is optional. **Every person's data is private**: categories, expenses and income

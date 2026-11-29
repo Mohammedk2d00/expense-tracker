@@ -183,3 +183,28 @@ def test_security_headers(anon):
     assert headers["x-frame-options"] == "DENY"
     assert headers["referrer-policy"] == "no-referrer"
     assert headers["cache-control"] == "no-store"
+
+
+def test_password_hashing_is_capped_at_two_at_a_time(monkeypatch):
+    # a flood of sign-ins must queue, not run 40 memory-hungry hashes at once
+    import threading
+    running, peak, lock = 0, 0, threading.Lock()
+    real = auth.hashlib.scrypt
+
+    def slow_scrypt(*args, **kwargs):
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(0.05)
+        with lock:
+            running -= 1
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(auth.hashlib, "scrypt", slow_scrypt)
+    threads = [threading.Thread(target=auth.hash_password, args=("a long password!",)) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert peak <= 2

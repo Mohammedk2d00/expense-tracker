@@ -210,6 +210,9 @@ const FORMATS: Record<Currency, Intl.NumberFormat> = {
 }
 export const money = (n: number, currency: Currency = 'USD') => FORMATS[currency].format(n)
 
+// "1,513.94" (a rate, at most 2 decimals)
+export const rateLabel = (rate: number) => rate.toLocaleString('en-US', { maximumFractionDigits: 2 })
+
 // same maths as the server's rates.convert
 export const convert = (amount: number, from: Currency, to: Currency, iqdPerUsd: number) =>
   from === to ? amount : to === 'USD' ? amount / iqdPerUsd : amount * iqdPerUsd

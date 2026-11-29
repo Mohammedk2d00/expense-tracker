@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { api, authApi, CURRENCIES, usersApi, type Currency, type Me, type User } from '../api.ts'
+import { api, authApi, CURRENCIES, rateLabel, usersApi, type Currency, type Me, type User } from '../api.ts'
 import { Icon, Loading, Segmented, useToast } from '../components/ui.tsx'
 import { useLoad } from '../useLoad.ts'
 
@@ -163,10 +163,10 @@ function CurrencySettings({ onDone }: { onDone: (text: string) => void }) {
       <div className="stack span-7">
         <div>
           <div className="stat-label">Rate in use</div>
-          <div className="stat-value" style={{ marginTop: 2 }}>1 USD = {s.iqd_per_usd.toLocaleString()} IQD</div>
+          <div className="stat-value" style={{ marginTop: 2 }}>1 USD = {rateLabel(s.iqd_per_usd)} IQD</div>
           <span className="muted small">
             {s.rate_override
-              ? `Your own rate. Live official rate: ${s.live.rate.toLocaleString()} IQD`
+              ? `Your own rate. Live official rate: ${rateLabel(s.live.rate)} IQD`
               : `Live: ${s.live.source}${s.live.as_of ? `, ${s.live.as_of}` : ''} (checked hourly)`}
           </span>
         </div>

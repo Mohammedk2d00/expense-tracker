@@ -1,4 +1,4 @@
-import { categoryColor, convert, dayLabel, money, type Entry } from '../api.ts'
+import { categoryColor, convert, dayLabel, money, rateLabel, type Entry } from '../api.ts'
 import { useMe } from '../me.ts'
 import { Icon } from './ui.tsx'
 
@@ -34,7 +34,7 @@ export default function TransactionList({ entries, onEdit, onDelete, empty = 'No
             <div className={`tx-amount ${e.kind === 'income' ? 'positive' : ''}`}>
               {e.kind === 'income' ? '+' : '−'}{money(e.amount, e.currency)}
               {e.currency !== main && (
-                <div className="muted small" title={`at 1 USD = ${e.rate.toLocaleString()} IQD`}>
+                <div className="muted small" title={`at 1 USD = ${rateLabel(e.rate)} IQD`}>
                   ≈ {money(convert(e.amount, e.currency, main, e.rate), main)}
                 </div>
               )}

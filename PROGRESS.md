@@ -17,11 +17,10 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F10 | Login (password + 2FA) | Done, committed 2026-11-28 |
 | F11 | More people: admin-created accounts, private data each, 2FA optional (required for admin) | Done, live 2026-11-29 |
 | F12 | USD + IQD, live rate, own rate, savings categories, goals | Done, live 2026-11-29 |
-| F8 | Deployment | Live at https://<your-host>:10000/expenses/ since 2026-11-29 |
+| F8 | Deployment | Done: live on the home server since 2026-11-29 (details in `CLAUDE.local.md`), README, pinned versions |
 
 ## Next step
-GitHub repo + README (screenshots, how to run, live link). Optional: move the browser tests from the scratchpad into
-`frontend/e2e/`.
+Every PRD feature is done. Left: CSV export (stretch). Optional: move the browser tests into `frontend/e2e/`.
 
 ## Open questions
 - Where the project lives and how machines share it (home server setup in progress, 2026-11-27).
@@ -54,7 +53,7 @@ GitHub repo + README (screenshots, how to run, live link). Optional: move the br
   Added `/api/categories` and `/api/budgets`; removed all HTML routes and `templets/`; tests rewritten against the API
   (27). `frontend/`: Vite + React 19 + React Router + react-chartjs-2. Checked end to end in headless Chromium
   (add/edit/delete, filters in URL survive refresh, errors shown, over-budget flag, charts, phone width).
-- **2026-11-28 (Linux):** owner found the Pico UI weak and shared 5 dashboard samples (`<ui-samples-folder>`).
+- **2026-11-28 (Linux):** owner found the Pico UI weak and shared 5 dashboard samples.
   Chose dark + lime accent, own CSS (no framework), and an income side stored in a separate `incomes` table
   (migrations 11-12, `/api/incomes` CRUD, report gains `income`, `saved`, `prev_total`, `category_id`; 31 tests).
   New frontend: Dashboard (saved/income/spent/budget-left cards, donut, income-vs-spending bars, budget bars,
@@ -85,3 +84,9 @@ GitHub repo + README (screenshots, how to run, live link). Optional: move the br
   savings category, any currency mix converted). Budgets can be set in either currency. Migrations 35-44, 75 pytest tests,
   browser tests pass (IQD flow + USD regression). Live DB at version 44
   (backup: `~/.local/share/expense-tracker/tracker.backup-2026-11-29-pre-currency.db`).
+- **2026-11-29 (Linux):** going public. Server details moved to git-ignored `CLAUDE.local.md`; deploy files are now
+  templates (`deploy/expense-tracker.service.in` + `install.sh` with BIND/PORT/BASE_PATH/ALLOW_FROM); stronger systemd
+  sandbox (+MemoryMax 1G, syscall filter); scrypt capped at 2 concurrent hashes (memory-flood guard); pinned
+  `requirements.txt` (pip-audit and npm audit: 0 known vulnerabilities); CI (pytest + build + npm audit, actions pinned
+  to SHAs, read-only token), Dependabot, SECURITY.md, README with screenshots; phone layout fixes for long IQD amounts
+  and 6 tabs; rates shown with 2 decimals. Git history scrubbed of hostname/paths/emails before the first push.
