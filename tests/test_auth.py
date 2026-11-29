@@ -6,6 +6,8 @@ from fastapi.testclient import TestClient
 
 import auth
 import main
+from app import config, security, web
+from app import db as database
 from conftest import OWNER, PASSWORD, code_for
 
 LOGIN = "/api/auth/login"
@@ -32,7 +34,7 @@ def test_password_hashing():
 
 
 def test_short_password_refused(anon):
-    with main.get_conn() as conn:
+    with database.get_conn() as conn:
         try:
             auth.create_user(conn, "someone", "short")
             assert False, "should refuse"
@@ -52,7 +54,7 @@ def test_every_api_route_is_protected(anon):
     # a route added later without thinking about login is still protected
     for route in main.app.routes:
         path = getattr(route, "path", "")
-        if path.startswith("/api/") and path not in main.PUBLIC_PATHS:
+        if path.startswith("/api/") and path not in config.PUBLIC_PATHS:
             for method in route.methods - {"HEAD"}:
                 url = (path.replace("{expense_id}", "1").replace("{income_id}", "1").replace("{category_id}", "1")
                        .replace("{user_id}", "1"))
@@ -97,10 +99,10 @@ def test_lockout_after_repeated_failures(anon, owner_secret):
         login(anon, owner_secret, password="wrong password!!")
     blocked = login(anon, owner_secret)                                   # even the right details must wait now
     assert blocked.status_code == 429 and int(blocked.headers["retry-after"]) >= 1
-    with main.get_conn() as conn:                                          # wait out the lock
+    with database.get_conn() as conn:                                          # wait out the lock
         conn.execute("UPDATE login_attempts SET locked_until = 0")
     assert login(anon, owner_secret).status_code == 200
-    with main.get_conn() as conn:
+    with database.get_conn() as conn:
         assert conn.execute("SELECT COUNT(*) FROM login_attempts").fetchone()[0] == 0  # success resets the counter
 
 
@@ -111,26 +113,26 @@ def test_bad_code_format_rejected(anon, owner_secret):
 # --- sessions ---
 
 def test_sign_out_kills_the_session(client):
-    token = client.cookies.get(main.SESSION_COOKIE)
+    token = client.cookies.get(config.SESSION_COOKIE)
     assert client.post("/api/auth/logout").status_code == 204
-    client.cookies.set(main.SESSION_COOKIE, token)                         # replaying the old cookie
+    client.cookies.set(config.SESSION_COOKIE, token)                         # replaying the old cookie
     assert client.get("/api/auth/me").status_code == 401
 
 
 def test_database_never_stores_the_raw_token(client):
-    token = client.cookies.get(main.SESSION_COOKIE)
-    dump = "\n".join(sqlite3.connect(main.DB_PATH).iterdump())
+    token = client.cookies.get(config.SESSION_COOKIE)
+    dump = "\n".join(sqlite3.connect(database.DB_PATH).iterdump())
     assert token not in dump
 
 
 def test_idle_and_absolute_expiry(client):
-    with main.get_conn() as conn:
+    with database.get_conn() as conn:
         conn.execute("UPDATE sessions SET last_seen = ?", (int(time.time()) - auth.SESSION_IDLE - 1,))
     assert client.get("/api/auth/me").status_code == 401
 
 
 def test_absolute_expiry(client):
-    with main.get_conn() as conn:
+    with database.get_conn() as conn:
         conn.execute("UPDATE sessions SET created_at = ?", (int(time.time()) - auth.SESSION_MAX - 1,))
     assert client.get("/api/auth/me").status_code == 401
 
@@ -153,7 +155,7 @@ def test_change_password(client, owner_secret):
     weak = client.post("/api/auth/password", json={"current_password": PASSWORD, "new_password": "short",
                                                    "code": code_for(owner_secret)})
     assert weak.status_code == 422
-    with main.get_conn() as conn:
+    with database.get_conn() as conn:
         conn.execute("UPDATE users SET totp_last_step = 0")               # let the test reuse this period's code
     ok = client.post("/api/auth/password", json={"current_password": PASSWORD, "new_password": "a brand new passphrase",
                                                  "code": code_for(owner_secret)})
@@ -212,6 +214,6 @@ def test_password_hashing_is_capped_at_two_at_a_time(monkeypatch):
 
 
 def test_oversized_requests_refused(client):
-    big = '{"name": "' + "x" * (main.MAX_BODY + 10) + '"}'
+    big = '{"name": "' + "x" * (config.MAX_BODY + 10) + '"}'
     r = client.post("/api/categories", content=big, headers={"Content-Type": "application/json"})
     assert r.status_code == 413

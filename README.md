@@ -39,7 +39,7 @@ Built with **FastAPI + SQLite** on the backend and **React + TypeScript** on the
 
 | Part | Choice |
 |---|---|
-| API | FastAPI, Pydantic validation, plain `sqlite3` (no ORM), migrations in `main.py` |
+| API | FastAPI, Pydantic validation, plain `sqlite3` (no ORM), migrations in `app/db.py` |
 | Auth | Python standard library only: `hashlib.scrypt`, RFC 6238 TOTP, `secrets` (QR codes: `segno`) |
 | Frontend | React 19, TypeScript, Vite, React Router, Chart.js; hand-written CSS (no framework) |
 | Tests | pytest (76 tests: API, security, cross-account access, currencies, migrations) |
@@ -87,7 +87,9 @@ Nextcloud desktop app can sync it to another computer. Restore: `bash deploy/res
 ## Project layout
 
 ```
-main.py          API: migrations, models, routes, auth guard, security headers, serves the built frontend
+main.py          builds the app: middleware, routers, migrations, the built frontend
+app/             db (migrations), config, security (auth guard, headers), models, common helpers,
+                 web (serves frontend/dist), routers/ (one file per area of the API)
 auth.py          password hashing, TOTP, sessions, lockout, audit log
 rates.py         live USD/IQD rate (cached), currency conversion
 manage.py        account tools for the server

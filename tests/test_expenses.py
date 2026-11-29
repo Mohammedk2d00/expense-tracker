@@ -4,6 +4,8 @@
 import sqlite3
 
 import main
+from app import config, security, web
+from app import db as database
 
 VALID = {"title": "Pizza", "price": 12.5, "category_id": 1, "spent_on": "2026-11-20"}
 
@@ -119,11 +121,11 @@ def test_delete_missing_category(client):
 
 def test_migration_keeps_old_categories(tmp_path, monkeypatch):
     # build a database as it was before F2 (migrations 1-2), with free-text categories
-    monkeypatch.setattr(main, "DB_PATH", str(tmp_path / "old.db"))
-    all_migrations = main.MIGRATIONS
-    monkeypatch.setattr(main, "MIGRATIONS", all_migrations[:2])
-    main.run_migrations()
-    conn = sqlite3.connect(main.DB_PATH)
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "old.db"))
+    all_migrations = database.MIGRATIONS
+    monkeypatch.setattr(database, "MIGRATIONS", all_migrations[:2])
+    database.run_migrations()
+    conn = sqlite3.connect(database.DB_PATH)
     conn.executemany("INSERT INTO expenses (title, price, category, spent_on) VALUES (?, ?, ?, ?)", [
         ("Pizza", 12.5, "food", "2026-11-01"),
         ("Bus", 2.0, "Transport ", "2026-11-02"),
@@ -132,10 +134,10 @@ def test_migration_keeps_old_categories(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
 
-    monkeypatch.setattr(main, "MIGRATIONS", all_migrations)
-    main.run_migrations()
+    monkeypatch.setattr(database, "MIGRATIONS", all_migrations)
+    database.run_migrations()
 
-    conn = main.get_conn()
+    conn = database.get_conn()
     rows = conn.execute("""SELECT e.id, e.title, c.name FROM expenses e
                            JOIN categories c ON c.id = e.category_id ORDER BY e.id""").fetchall()
     names = [r[0] for r in conn.execute("SELECT name FROM categories ORDER BY name")]

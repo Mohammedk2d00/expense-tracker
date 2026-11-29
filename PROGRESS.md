@@ -20,7 +20,9 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F8 | Deployment | Done: live on the home server since 2026-11-29 (details in `CLAUDE.local.md`), README, pinned versions |
 
 ## Next step
-Every PRD feature is done. Left: CSV export (stretch). Optional: move the browser tests into `frontend/e2e/`.
+All 6 improvements are done. Optional: dedicated system user for the service, re-confirm code for admin actions,
+background rate refresh, browser tests into `frontend/e2e/`, `deploy.sh`, CSV export (stretch). Owner: Nextcloud desktop
+client on Windows.
 
 ## Open questions
 - Where the project lives and how machines share it (home server setup in progress, 2026-11-27).
@@ -113,3 +115,7 @@ Every PRD feature is done. Left: CSV export (stretch). Optional: move the browse
   limit = all), new `/api/expenses/summary` + `/api/incomes/summary` (count + total in main currency for the filters),
   new `/api/reports/trend?month=&months=` (2 grouped queries). Ledger shows 50 + "Load more", header from the summary;
   dashboard chart 1 request instead of 6; recent list `limit=6`. 88 tests; browser tests (paging, full app, IQD) pass.
+- **2026-11-29 (Linux):** improvement 6/6, structure: `main.py` (1,206 lines) split into the `app/` package (db, config,
+  security, models, common, web, 9 routers); `main.py` is 23 lines of wiring. Moved by a script that kept every piece
+  and all 114 comments verbatim; tests point at `app.db`; `manage.py` runs migrations itself. 88 tests + browser
+  regression (21 + 9 checks) pass; live restarted. All 6 improvements done.

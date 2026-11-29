@@ -1,0 +1,195 @@
+"""The shapes of request and response bodies (Pydantic checks every request against these)."""
+
+from datetime import date
+from decimal import Decimal
+from typing import Annotated
+from typing import Literal
+
+from pydantic import BaseModel
+from pydantic import Field
+
+import auth
+import rates
+
+
+# The rules for one expense, written once and used by the create and update API routes.
+# FastAPI checks every submitted body against these rules before our function runs;
+# if any rule fails, it answers 422 with the reason and our code never sees the bad data.
+Currency = Literal["USD", "IQD"]
+
+
+class ExpenseIn(BaseModel):
+    title: str = Field(max_length=100, pattern=r"\S")    # \S = must contain at least one non-space character
+    price: Decimal = Field(gt=0, lt=10**12, allow_inf_nan=False)  # greater than 0; rejects "inf" and "nan"
+    category_id: int
+    spent_on: date                                        # must be a real YYYY-MM-DD date (2026-02-30 fails)
+    currency: Currency | None = None                      # left out: the person's main currency
+
+
+# What the JSON API sends back (F6). Separate from ExpenseIn so old rows never fail the input rules on the way out.
+class ExpenseOut(BaseModel):
+    id: int
+    title: str
+    price: float
+    category_id: int
+    category: str
+    spent_on: date
+    currency: Currency
+    iqd_per_usd: float  # the rate on the day it was saved
+
+
+class CategoryTotal(BaseModel):
+    category_id: int
+    name: str
+    kind: str
+    n: int
+    total: float                  # in the report's currency
+    monthly_limit: float | None   # converted to the report's currency
+
+
+# every amount is in the person's main currency (currency), converted with each entry's own rate
+class MonthlyReport(BaseModel):
+    month: str
+    prev_month: str
+    next_month: str
+    currency: Currency
+    iqd_per_usd: float     # the rate used for budgets (the person's current rate)
+    total: float           # spent this month (spending categories)
+    prev_total: float      # spent the month before, for "vs last month"
+    income: float
+    put_aside: float       # moved into savings categories
+    left: float            # income - spent - put aside; negative means more went out than came in
+    categories: list[CategoryTotal]
+
+
+class IncomeIn(BaseModel):
+    title: str = Field(max_length=100, pattern=r"\S")
+    amount: Decimal = Field(gt=0, lt=10**12, allow_inf_nan=False)
+    received_on: date
+    currency: Currency | None = None
+
+
+class IncomeOut(BaseModel):
+    id: int
+    title: str
+    amount: float
+    received_on: date
+    currency: Currency
+    iqd_per_usd: float
+
+
+CategoryKind = Literal["spending", "savings"]
+
+
+class CategoryIn(BaseModel):
+    name: str = Field(max_length=50, pattern=r"\S")
+    kind: CategoryKind = "spending"
+
+
+class Category(BaseModel):
+    id: int
+    name: str
+    kind: CategoryKind
+
+
+# monthly_limit null = remove the budget
+class BudgetIn(BaseModel):
+    monthly_limit: Decimal | None = Field(default=None, gt=0, lt=10**12, allow_inf_nan=False)
+    currency: Currency | None = None
+
+
+class Budget(BaseModel):
+    category_id: int
+    name: str
+    monthly_limit: float | None
+    currency: Currency | None
+
+
+class GoalIn(BaseModel):
+    name: str = Field(max_length=60, pattern=r"\S")
+    target: Decimal = Field(gt=0, lt=10**12, allow_inf_nan=False)
+    currency: Currency
+    category_id: int  # the savings category whose money counts toward the goal
+
+
+class GoalOut(BaseModel):
+    id: int
+    name: str
+    target: float
+    currency: Currency
+    category_id: int
+    category: str
+    saved: float  # everything in the savings category, converted to the goal's currency
+    created_at: int
+
+
+class CurrencySettingsIn(BaseModel):
+    main_currency: Currency
+    rate_override: float | None = Field(default=None, gt=rates.SANE[0], lt=rates.SANE[1])
+
+
+class Summary(BaseModel):
+    count: int
+    total: float       # in the person's main currency, each row converted with its own rate
+    currency: Currency
+
+
+class TrendPoint(BaseModel):
+    month: str
+    income: float
+    spent: float  # spending categories only, like the monthly report
+
+
+class Trend(BaseModel):
+    currency: Currency
+    points: list[TrendPoint]
+
+
+# ---------- login ----------
+
+Code = Annotated[str | None, Field(pattern=r"^\d{6}$")]
+
+
+class LoginIn(BaseModel):
+    username: str = Field(max_length=64)
+    password: str = Field(max_length=auth.MAX_PASSWORD)
+    code: Code = None  # only needed by people who turned 2FA on
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(max_length=auth.MAX_PASSWORD)
+    new_password: str = Field(max_length=auth.MAX_PASSWORD)
+    code: Code = None
+
+
+class CodeIn(BaseModel):
+    code: str = Field(pattern=r"^\d{6}$")
+
+
+class PasswordAndCodeIn(BaseModel):
+    password: str = Field(max_length=auth.MAX_PASSWORD)
+    code: Code = None
+
+
+class NewUserIn(BaseModel):
+    username: str = Field(pattern=auth.USERNAME_PATTERN)
+    password: str = Field(max_length=auth.MAX_PASSWORD)
+
+
+class NewPasswordIn(BaseModel):
+    password: str = Field(max_length=auth.MAX_PASSWORD)
+
+
+class UserOut(BaseModel):
+    id: int
+    username: str
+    is_admin: bool
+    totp_enabled: bool
+    created_at: int
+
+
+class AuthEvent(BaseModel):
+    at: int
+    event: str
+    ip: str | None
+    user_agent: str | None

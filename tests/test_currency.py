@@ -3,6 +3,8 @@ import sqlite3
 import time
 
 import main
+from app import config, security, web
+from app import db as database
 import rates
 
 
@@ -133,7 +135,7 @@ def test_goals_are_private(client):
 def test_live_rate_is_cached_for_an_hour(anon, monkeypatch):
     calls = []
     monkeypatch.setattr(rates, "fetch_live", lambda: calls.append(1) or (1400.0, "src", "2026-11-28"))
-    with main.get_conn() as conn:
+    with database.get_conn() as conn:
         assert rates.live_rate(conn)["rate"] == 1400
         assert rates.live_rate(conn)["rate"] == 1400
         assert len(calls) == 1                                   # second call used the saved rate
@@ -144,7 +146,7 @@ def test_live_rate_is_cached_for_an_hour(anon, monkeypatch):
 
 def test_fallback_when_no_source_ever_answered(anon, monkeypatch):
     monkeypatch.setattr(rates, "fetch_live", lambda: None)
-    with main.get_conn() as conn:
+    with database.get_conn() as conn:
         assert rates.live_rate(conn)["rate"] == rates.FALLBACK_RATE
 
 
@@ -168,7 +170,7 @@ def test_sums_are_exact(client):
                                              f'"spent_on": "2026-11-10", "currency": "USD"}}',
                     headers={"Content-Type": "application/json"})
     assert report(client)["total"] == 0.3
-    db = sqlite3.connect(main.DB_PATH)
+    db = sqlite3.connect(database.DB_PATH)
     assert db.execute("SELECT price_minor FROM expenses ORDER BY id").fetchall() == [(10,), (20,)]  # cents
 
 
@@ -187,11 +189,11 @@ def test_too_many_decimals_refused(client):
 
 def test_old_float_amounts_migrate_to_whole_units(tmp_path, monkeypatch):
     # a database from before this change (44 migrations), money stored as REAL
-    monkeypatch.setattr(main, "DB_PATH", str(tmp_path / "v44.db"))
-    all_migrations = main.MIGRATIONS
-    monkeypatch.setattr(main, "MIGRATIONS", all_migrations[:44])
-    main.run_migrations()
-    db = sqlite3.connect(main.DB_PATH)
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "v44.db"))
+    all_migrations = database.MIGRATIONS
+    monkeypatch.setattr(database, "MIGRATIONS", all_migrations[:44])
+    database.run_migrations()
+    db = sqlite3.connect(database.DB_PATH)
     db.execute("INSERT INTO users (username, password_hash, totp_secret, created_at) VALUES ('me', 'x', 'S', 0)")
     db.execute("INSERT INTO categories (name, user_id, kind) VALUES ('Car', 1, 'savings')")
     db.executemany("INSERT INTO expenses (title, price, category_id, spent_on, user_id, currency) VALUES (?, ?, 1, '2026-11-01', 1, ?)",
@@ -202,9 +204,9 @@ def test_old_float_amounts_migrate_to_whole_units(tmp_path, monkeypatch):
     db.commit()
     db.close()
 
-    monkeypatch.setattr(main, "MIGRATIONS", all_migrations)
-    main.run_migrations()
-    db = sqlite3.connect(main.DB_PATH)
+    monkeypatch.setattr(database, "MIGRATIONS", all_migrations)
+    database.run_migrations()
+    db = sqlite3.connect(database.DB_PATH)
     assert db.execute("SELECT price_minor FROM expenses ORDER BY id").fetchall() == [(1250,), (10,), (25000,)]
     assert db.execute("SELECT amount_minor FROM incomes").fetchone() == (1750000,)
     assert db.execute("SELECT limit_minor FROM budgets").fetchone() == (9999,)

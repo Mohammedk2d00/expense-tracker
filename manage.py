@@ -17,7 +17,7 @@ import sys
 import segno
 
 import auth
-import main
+from app import db
 
 
 def ask_password() -> str:
@@ -60,8 +60,9 @@ def get_user(conn, username: str | None):
 
 
 def main_cli(command: str, username: str | None = None) -> None:
-    conn = main.get_conn()
-    print(f"Database: {main.DB_PATH}")
+    db.run_migrations()  # a fresh database gets its tables before the first account
+    conn = db.get_conn()
+    print(f"Database: {db.DB_PATH}")
     if command == "create-user":
         first = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
         print("This will be the ADMIN account (2FA required)." if first else "This will be a normal account.")

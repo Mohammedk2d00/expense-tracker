@@ -11,6 +11,8 @@ from fastapi.testclient import TestClient
 
 import auth
 import main
+from app import config, security, web
+from app import db as database
 import rates
 
 OWNER, PASSWORD = "owner", "correct horse battery staple"
@@ -21,10 +23,10 @@ OWNER, PASSWORD = "owner", "correct horse battery staple"
 @pytest.fixture
 def anon(tmp_path, monkeypatch):
     # tmp_path = a new empty folder pytest creates for this one test
-    monkeypatch.setattr(main, "DB_PATH", str(tmp_path / "test.db"))
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "test.db"))
     monkeypatch.setattr(auth, "SCRYPT_N", 2**4)  # real hashing is deliberately slow; tests use a tiny cost
     monkeypatch.setattr(rates, "fetch_live", lambda: (1500.0, "test", "2026-11-29"))  # never call the real rate APIs
-    main.run_migrations()
+    database.run_migrations()
     # TestClient sends requests straight to the app, no server needed. https:// because the session cookie
     # is Secure (HTTPS only). follow_redirects=False so tests can check a redirect itself.
     return TestClient(main.app, base_url="https://testserver", follow_redirects=False)
@@ -33,7 +35,7 @@ def anon(tmp_path, monkeypatch):
 @pytest.fixture
 def owner_secret(anon):
     """Creates the owner account; returns its 2FA secret."""
-    with main.get_conn() as conn:
+    with database.get_conn() as conn:
         secret = auth.create_user(conn, OWNER, PASSWORD, is_admin=True)
     return secret
 

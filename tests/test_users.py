@@ -5,6 +5,8 @@ from fastapi.testclient import TestClient
 
 import auth
 import main
+from app import config, security, web
+from app import db as database
 from conftest import OWNER, PASSWORD, code_for
 
 GUEST, GUEST_PW = "guest", "guest passphrase 123"
@@ -84,7 +86,7 @@ def test_turn_2fa_on_and_off(client):
     assert b.post("/api/auth/login", json={"username": GUEST, "password": GUEST_PW, "code": code_for(setup["secret"], 1)}).status_code == 200
     # switching it off needs password + a fresh code
     assert guest.post("/api/auth/2fa/disable", json={"password": GUEST_PW}).status_code == 401
-    with main.get_conn() as conn:
+    with database.get_conn() as conn:
         conn.execute("UPDATE users SET totp_last_step = 0 WHERE username = ?", (GUEST,))
         conn.execute("DELETE FROM login_attempts")
     assert guest.post("/api/auth/2fa/disable", json={"password": GUEST_PW, "code": code_for(setup["secret"])}).status_code == 204
@@ -116,7 +118,7 @@ def test_deleting_a_person_deletes_their_data(client):
     seed(client, "owner")
     assert client.delete(f"/api/users/{guest_id}").status_code == 204
     assert guest.get("/api/auth/me").status_code == 401
-    db = sqlite3.connect(main.DB_PATH)
+    db = sqlite3.connect(database.DB_PATH)
     for table in ["expenses", "incomes", "categories", "sessions"]:
         assert db.execute(f"SELECT COUNT(*) FROM {table} WHERE user_id = ?", (guest_id,)).fetchone()[0] == 0, table
     assert db.execute("SELECT COUNT(*) FROM budgets").fetchone()[0] == 1   # only the owner's budget is left
@@ -167,12 +169,12 @@ def test_lockout_is_per_person(client, owner_secret):
 
 def test_migration_gives_existing_data_to_the_owner(tmp_path, monkeypatch):
     # a database as it was before this change (16 migrations), with one owner and some data
-    monkeypatch.setattr(main, "DB_PATH", str(tmp_path / "v16.db"))
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "v16.db"))
     monkeypatch.setattr(auth, "SCRYPT_N", 2**4)
-    all_migrations = main.MIGRATIONS
-    monkeypatch.setattr(main, "MIGRATIONS", all_migrations[:16])
-    main.run_migrations()
-    db = sqlite3.connect(main.DB_PATH)
+    all_migrations = database.MIGRATIONS
+    monkeypatch.setattr(database, "MIGRATIONS", all_migrations[:16])
+    database.run_migrations()
+    db = sqlite3.connect(database.DB_PATH)
     db.execute("INSERT INTO users (username, password_hash, totp_secret, created_at) VALUES ('me', 'x', 'S', 0)")
     db.execute("INSERT INTO categories (name) VALUES ('Food')")
     db.execute("INSERT INTO expenses (title, price, category_id, spent_on) VALUES ('Pizza', 9, 1, '2026-11-01')")
@@ -181,9 +183,9 @@ def test_migration_gives_existing_data_to_the_owner(tmp_path, monkeypatch):
     db.commit()
     db.close()
 
-    monkeypatch.setattr(main, "MIGRATIONS", all_migrations)
-    main.run_migrations()
-    db = sqlite3.connect(main.DB_PATH)
+    monkeypatch.setattr(database, "MIGRATIONS", all_migrations)
+    database.run_migrations()
+    db = sqlite3.connect(database.DB_PATH)
     assert db.execute("SELECT is_admin, totp_enabled FROM users").fetchone() == (1, 1)
     for table in ["categories", "expenses", "incomes"]:
         assert db.execute(f"SELECT user_id FROM {table}").fetchall() == [(1,)], table

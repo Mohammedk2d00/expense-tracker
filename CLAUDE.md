@@ -21,7 +21,11 @@ Changed 2026-11-28: **finishing fast is the goal; learning is no longer a goal.*
 - Stack: FastAPI JSON API, SQLite (plain `sqlite3`, no ORM), pytest; React + TypeScript (Vite) frontend with
   React Router and Chart.js, styled by our own `frontend/src/theme.css` (dark theme, lime accent, CSS variables;
   no CSS framework). Python venv in `.venv/`.
-- `main.py`: the whole backend (DB helper, migrations, Pydantic models, `/api/...` routes, auth guard, security headers).
+- `main.py`: only builds the app (middleware, routers, migrations, frontend). The backend lives in `app/`:
+  `db.py` (DB_PATH, get_conn, MIGRATIONS, run_migrations), `config.py`, `security.py` (require_auth, CurrentUser,
+  AdminUser, headers, compression), `models.py` (Pydantic), `common.py` (money in minor units, months, ownership checks),
+  `web.py` (serves frontend/dist), `routers/` (expenses, incomes, categories, budgets, goals, reports, currency, login,
+  users). Tests import `from app import db as database` (a local `db` variable is common in tests).
 - `auth.py`: password hashing (scrypt), TOTP 2FA, sessions, lockout, audit log. `manage.py`: account CLI.
 - `rates.py`: live USD->IQD rate (Frankfurter/CBI, fallback open.er-api.com; cached 1 h in `exchange_rate`), `convert`.
   Currencies: every expense/income has `currency` (USD|IQD) and `iqd_per_usd` = the rate on the day it was saved
