@@ -123,4 +123,4 @@ client on Windows.
   "sudo mode" (fresh code, 5 min per session, migration 59); dedicated system user `expense-tracker` with code in
   /opt (read-only), data in /var/lib, config in /etc; `deploy/install.sh` (one-time), `deploy/deploy.sh` (test, build,
   ship, venv, restart, health check, rollback), `deploy/manage.sh`. Live migrated: service and backups run as the new
-  user; it can't write its code, read /home/atlas or sudo. 95 tests.
+  user; it can't write its code, read the owner's home folder or use sudo. 95 tests.
