@@ -42,7 +42,7 @@ Built with **FastAPI + SQLite** on the backend and **React + TypeScript** on the
 | API | FastAPI, Pydantic validation, plain `sqlite3` (no ORM), migrations in `app/db.py` |
 | Auth | Python standard library only: `hashlib.scrypt`, RFC 6238 TOTP, `secrets` (QR codes: `segno`) |
 | Frontend | React 19, TypeScript, Vite, React Router, Chart.js; hand-written CSS (no framework) |
-| Tests | pytest (76 tests: API, security, cross-account access, currencies, migrations) |
+| Tests | pytest (95 tests: API, security, cross-account access, currencies, migrations) + Playwright browser tests |
 | Deploy | systemd service (sandboxed) behind a reverse proxy at a path prefix |
 
 ## Run it locally
@@ -53,7 +53,8 @@ Needs Python 3.12+ and Node 20+.
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python manage.py create-user          # first account = admin: choose a password, scan the QR code
-python -m pytest                      # run the tests
+python -m pytest                      # backend tests
+(cd frontend && npx playwright install chromium && npm run test:e2e)   # browser tests (own throwaway server)
 
 # two terminals:
 fastapi dev main.py                   # API on http://127.0.0.1:8000 (docs at /docs)

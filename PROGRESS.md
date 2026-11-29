@@ -20,9 +20,8 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F8 | Deployment | Done: live on the home server since 2026-11-29 (details in `CLAUDE.local.md`), README, pinned versions |
 
 ## Next step
-All 6 improvements are done. Optional: dedicated system user for the service, re-confirm code for admin actions,
-background rate refresh, browser tests into `frontend/e2e/`, `deploy.sh`, CSV export (stretch). Owner: Nextcloud desktop
-client on Windows.
+Everything planned is done. Owner: Nextcloud desktop client on Windows. Note: commit 26be3ec (pushed) mentions the
+system username path once; scrub with a history rewrite + force push only if the owner wants it.
 
 ## Open questions
 - Where the project lives and how machines share it (home server setup in progress, 2026-11-27).
@@ -124,3 +123,6 @@ client on Windows.
   /opt (read-only), data in /var/lib, config in /etc; `deploy/install.sh` (one-time), `deploy/deploy.sh` (test, build,
   ship, venv, restart, health check, rollback), `deploy/manage.sh`. Live migrated: service and backups run as the new
   user; it can't write its code, read the owner's home folder or use sudo. 95 tests.
+- **2026-11-29 (Linux):** extra 5: browser tests in the repo (`frontend/e2e/`, @playwright/test): sign-in + sudo mode +
+  sign-out, everyday use, two currencies + goals, paging + one trend request + CSV export; CI job `e2e`.
+  All optional extras done.
