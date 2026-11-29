@@ -9,6 +9,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from pathlib import Path
 from pydantic import BaseModel, Field
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Literal
 import sqlite3
 from contextlib import closing
@@ -231,6 +232,20 @@ MIGRATIONS = [
     created_at INTEGER NOT NULL)
     """,
     "CREATE TABLE exchange_rate(id INTEGER PRIMARY KEY CHECK (id = 1), iqd_per_usd REAL NOT NULL, source TEXT NOT NULL, as_of TEXT NOT NULL, fetched_at INTEGER NOT NULL)",
+    # 45-56: money as whole minor units (cents for USD, dinars for IQD) instead of floating point, so sums are exact.
+    # Each money column gets an INTEGER twin filled from the old value, then the old REAL column is dropped.
+    "ALTER TABLE expenses ADD COLUMN price_minor INTEGER NOT NULL DEFAULT 0",
+    "UPDATE expenses SET price_minor = CAST(ROUND(price * CASE currency WHEN 'USD' THEN 100 ELSE 1 END) AS INTEGER)",
+    "ALTER TABLE expenses DROP COLUMN price",
+    "ALTER TABLE incomes ADD COLUMN amount_minor INTEGER NOT NULL DEFAULT 0",
+    "UPDATE incomes SET amount_minor = CAST(ROUND(amount * CASE currency WHEN 'USD' THEN 100 ELSE 1 END) AS INTEGER)",
+    "ALTER TABLE incomes DROP COLUMN amount",
+    "ALTER TABLE budgets ADD COLUMN limit_minor INTEGER NOT NULL DEFAULT 0",
+    "UPDATE budgets SET limit_minor = CAST(ROUND(monthly_limit * CASE currency WHEN 'USD' THEN 100 ELSE 1 END) AS INTEGER)",
+    "ALTER TABLE budgets DROP COLUMN monthly_limit",
+    "ALTER TABLE goals ADD COLUMN target_minor INTEGER NOT NULL DEFAULT 0",
+    "UPDATE goals SET target_minor = CAST(ROUND(target * CASE currency WHEN 'USD' THEN 100 ELSE 1 END) AS INTEGER)",
+    "ALTER TABLE goals DROP COLUMN target",
 ]
 
 # in a function so tests can run the migrations again on a fresh test database.
@@ -266,7 +281,7 @@ Currency = Literal["USD", "IQD"]
 
 class ExpenseIn(BaseModel):
     title: str = Field(max_length=100, pattern=r"\S")    # \S = must contain at least one non-space character
-    price: float = Field(gt=0, allow_inf_nan=False)       # greater than 0; rejects "inf" and "nan"
+    price: Decimal = Field(gt=0, lt=10**12, allow_inf_nan=False)  # greater than 0; rejects "inf" and "nan"
     category_id: int
     spent_on: date                                        # must be a real YYYY-MM-DD date (2026-02-30 fails)
     currency: Currency | None = None                      # left out: the person's main currency
@@ -310,7 +325,7 @@ class MonthlyReport(BaseModel):
 
 class IncomeIn(BaseModel):
     title: str = Field(max_length=100, pattern=r"\S")
-    amount: float = Field(gt=0, allow_inf_nan=False)
+    amount: Decimal = Field(gt=0, lt=10**12, allow_inf_nan=False)
     received_on: date
     currency: Currency | None = None
 
@@ -340,7 +355,7 @@ class Category(BaseModel):
 
 # monthly_limit null = remove the budget
 class BudgetIn(BaseModel):
-    monthly_limit: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    monthly_limit: Decimal | None = Field(default=None, gt=0, lt=10**12, allow_inf_nan=False)
     currency: Currency | None = None
 
 
@@ -353,7 +368,7 @@ class Budget(BaseModel):
 
 class GoalIn(BaseModel):
     name: str = Field(max_length=60, pattern=r"\S")
-    target: float = Field(gt=0, allow_inf_nan=False)
+    target: Decimal = Field(gt=0, lt=10**12, allow_inf_nan=False)
     currency: Currency
     category_id: int  # the savings category whose money counts toward the goal
 
@@ -403,7 +418,9 @@ def query_expenses(conn, user_id, filters, expense_id=None):
         where.append("e.spent_on <= ?"); params.append(filters["to"])
     if filters.get("q"):
         where.append("e.title LIKE ?"); params.append(f"%{filters['q']}%")  # LIKE ignores upper/lower case
-    sql = "SELECT e.*, c.name AS category FROM expenses e JOIN categories c ON c.id = e.category_id"
+    sql = f"""SELECT e.id, e.title, e.category_id, e.spent_on, e.currency, e.iqd_per_usd,
+                     {MAJOR.format(a="e.price_minor", cur="e.currency")} AS price, c.name AS category
+              FROM expenses e JOIN categories c ON c.id = e.category_id"""
     sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY e.spent_on DESC"
     return [dict(r) for r in conn.execute(sql, params)]
@@ -418,9 +435,19 @@ def shift_month(month, n):
     return f"{y}-{m + 1:02d}"
 
 
-# Per row: the amount in dollars and in dinars, using the rate stored on that row. Fixed SQL, no user input.
-AS_USD = "SUM(CASE WHEN {t}.currency = 'USD' THEN {a} ELSE {a} / {t}.iqd_per_usd END)"
-AS_IQD = "SUM(CASE WHEN {t}.currency = 'IQD' THEN {a} ELSE {a} * {t}.iqd_per_usd END)"
+# Sums in cents (usd) and in dinars (iqd): same-currency rows add up exactly as integers, rows in the other currency
+# are converted with the rate stored on that row. {a} is a minor-units column. Fixed SQL, no user input.
+AS_USD = "SUM(CASE WHEN {t}.currency = 'USD' THEN {a} ELSE {a} * 100.0 / {t}.iqd_per_usd END)"
+AS_IQD = "SUM(CASE WHEN {t}.currency = 'IQD' THEN {a} ELSE {a} / 100.0 * {t}.iqd_per_usd END)"
+# a minor-units column shown as a normal amount (12.5 dollars, 25000 dinars)
+MAJOR = "({a} * 1.0 / CASE {cur} WHEN 'USD' THEN 100 ELSE 1 END)"
+
+
+def minor_or_422(amount, currency):
+    try:
+        return rates.to_minor(amount, currency)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 def sums(t, a):
@@ -428,8 +455,9 @@ def sums(t, a):
 
 
 def pick(row, currency):
-    """The usd or iqd column, whichever is the wanted currency (0 when there were no rows)."""
-    return (row["usd"] if currency == "USD" else row["iqd"]) or 0
+    """The usd (cents) or iqd column as a normal amount in that currency, rounded (0 when there were no rows)."""
+    minor = (row["usd"] if currency == "USD" else row["iqd"]) or 0
+    return rates.round_money(rates.to_major(minor, currency), currency)
 
 
 def monthly_report(month, user):
@@ -442,26 +470,26 @@ def monthly_report(month, user):
     # every category with spending this month or a budget; a date range (not LIKE '2026-11%') so the index is used
     rows = conn.execute(f"""
         SELECT c.id AS category_id, c.name, c.kind, COALESCE(s.n, 0) AS n, s.usd, s.iqd,
-               b.monthly_limit, b.currency AS budget_currency
+               b.limit_minor, b.currency AS budget_currency
         FROM categories c
-        LEFT JOIN (SELECT e.category_id, COUNT(*) AS n, {sums("e", "e.price")} FROM expenses e
+        LEFT JOIN (SELECT e.category_id, COUNT(*) AS n, {sums("e", "e.price_minor")} FROM expenses e
                    WHERE e.user_id = ? AND e.spent_on >= ? AND e.spent_on < ? GROUP BY e.category_id) s
                ON s.category_id = c.id
         LEFT JOIN budgets b ON b.category_id = c.id
-        WHERE c.user_id = ? AND (s.n IS NOT NULL OR b.monthly_limit IS NOT NULL)""",
+        WHERE c.user_id = ? AND (s.n IS NOT NULL OR b.limit_minor IS NOT NULL)""",
         (uid, f"{month}-01", f"{next_month}-01", uid)).fetchall()
-    prev = conn.execute(f"""SELECT {sums("e", "e.price")} FROM expenses e JOIN categories c ON c.id = e.category_id
+    prev = conn.execute(f"""SELECT {sums("e", "e.price_minor")} FROM expenses e JOIN categories c ON c.id = e.category_id
                             WHERE e.user_id = ? AND c.kind = 'spending' AND e.spent_on >= ? AND e.spent_on < ?""",
                         (uid, f"{prev_month}-01", f"{month}-01")).fetchone()
-    income = conn.execute(f"""SELECT {sums("i", "i.amount")} FROM incomes i
+    income = conn.execute(f"""SELECT {sums("i", "i.amount_minor")} FROM incomes i
                               WHERE i.user_id = ? AND i.received_on >= ? AND i.received_on < ?""",
                           (uid, f"{month}-01", f"{next_month}-01")).fetchone()
     conn.close()
     categories = sorted(({
         "category_id": r["category_id"], "name": r["name"], "kind": r["kind"], "n": r["n"],
-        "total": rates.round_money(pick(r, main), main),
-        "monthly_limit": None if r["monthly_limit"] is None else rates.round_money(
-            rates.convert(r["monthly_limit"], r["budget_currency"], main, rate_now), main),
+        "total": pick(r, main),
+        "monthly_limit": None if r["limit_minor"] is None else rates.round_money(rates.convert(
+            rates.to_major(r["limit_minor"], r["budget_currency"]), r["budget_currency"], main, rate_now), main),
     } for r in rows), key=lambda c: (-c["total"], c["name"].lower()))
     spent = sum(c["total"] for c in categories if c["kind"] == "spending")
     put_aside = sum(c["total"] for c in categories if c["kind"] == "savings")
@@ -503,10 +531,11 @@ def api_get_expense(user: CurrentUser, expense_id: int):
 def api_create_expense(user: CurrentUser, expense: ExpenseIn):
     with closing(get_conn()) as conn:
         own_category_or_404(conn, user["id"], expense.category_id)
-        cursor = conn.execute("""INSERT INTO expenses (title, price, category_id, spent_on, user_id, currency, iqd_per_usd)
+        currency = expense.currency or user["main_currency"]
+        cursor = conn.execute("""INSERT INTO expenses (title, price_minor, category_id, spent_on, user_id, currency, iqd_per_usd)
                                  VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                              (expense.title, expense.price, expense.category_id, expense.spent_on.isoformat(), user["id"],
-                               expense.currency or user["main_currency"], rates.effective_rate(conn, user)))
+                              (expense.title, minor_or_422(expense.price, currency), expense.category_id,
+                               expense.spent_on.isoformat(), user["id"], currency, rates.effective_rate(conn, user)))
         conn.commit()
         return get_expense_or_404(conn, user["id"], cursor.lastrowid)
 
@@ -515,11 +544,15 @@ def api_create_expense(user: CurrentUser, expense: ExpenseIn):
 def api_update_expense(user: CurrentUser, expense_id: int, expense: ExpenseIn):
     with closing(get_conn()) as conn:
         own_category_or_404(conn, user["id"], expense.category_id)
+        existing = conn.execute("SELECT currency FROM expenses WHERE id = ? AND user_id = ?", (expense_id, user["id"])).fetchone()
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Expense not found")
+        currency = expense.currency or existing["currency"]
         # the stored rate stays the one from the day the entry was first saved
-        cursor = conn.execute("""UPDATE expenses SET title = ?, price = ?, category_id = ?, spent_on = ?,
-                                 currency = COALESCE(?, currency) WHERE id = ? AND user_id = ?""",
-                              (expense.title, expense.price, expense.category_id, expense.spent_on.isoformat(),
-                               expense.currency, expense_id, user["id"]))
+        cursor = conn.execute("""UPDATE expenses SET title = ?, price_minor = ?, category_id = ?, spent_on = ?,
+                                 currency = ? WHERE id = ? AND user_id = ?""",
+                              (expense.title, minor_or_422(expense.price, currency), expense.category_id,
+                               expense.spent_on.isoformat(), currency, expense_id, user["id"]))
         conn.commit()
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Expense not found")
@@ -574,7 +607,8 @@ def api_delete_category(user: CurrentUser, category_id: int):
     return Response(status_code=204)
 
 
-BUDGETS_SQL = """SELECT c.id AS category_id, c.name, b.monthly_limit, b.currency FROM categories c
+BUDGETS_SQL = f"""SELECT c.id AS category_id, c.name, {MAJOR.format(a="b.limit_minor", cur="b.currency")} AS monthly_limit,
+                         b.currency FROM categories c
                  LEFT JOIN budgets b ON b.category_id = c.id WHERE c.user_id = ?"""
 
 
@@ -592,10 +626,11 @@ def api_set_budget(user: CurrentUser, category_id: int, budget: BudgetIn):
         if budget.monthly_limit is None:
             conn.execute("DELETE FROM budgets WHERE category_id = ?", (category_id,))
         else:
-            conn.execute("""INSERT INTO budgets (category_id, monthly_limit, currency) VALUES (?, ?, ?)
-                            ON CONFLICT(category_id) DO UPDATE SET monthly_limit = excluded.monthly_limit,
+            currency = budget.currency or user["main_currency"]
+            conn.execute("""INSERT INTO budgets (category_id, limit_minor, currency) VALUES (?, ?, ?)
+                            ON CONFLICT(category_id) DO UPDATE SET limit_minor = excluded.limit_minor,
                             currency = excluded.currency""",
-                         (category_id, budget.monthly_limit, budget.currency or user["main_currency"]))
+                         (category_id, minor_or_422(budget.monthly_limit, currency), currency))
         conn.commit()
         return dict(conn.execute(BUDGETS_SQL + " AND c.id = ?", (user["id"], category_id)).fetchone())
 
@@ -617,7 +652,9 @@ def query_incomes(conn, user_id, filters, income_id=None):
         where.append("received_on <= ?"); params.append(filters["to"])
     if filters.get("q"):
         where.append("title LIKE ?"); params.append(f"%{filters['q']}%")
-    sql = "SELECT * FROM incomes WHERE " + " AND ".join(where)
+    sql = (f"""SELECT id, title, received_on, currency, iqd_per_usd,
+                      {MAJOR.format(a="amount_minor", cur="currency")} AS amount FROM incomes WHERE """
+           + " AND ".join(where))
     sql += " ORDER BY received_on DESC, id DESC"
     return [dict(r) for r in conn.execute(sql, params)]
 
@@ -644,10 +681,11 @@ def api_get_income(user: CurrentUser, income_id: int):
 @app.post("/api/incomes", response_model=IncomeOut, status_code=201)
 def api_create_income(user: CurrentUser, income: IncomeIn):
     with closing(get_conn()) as conn:
-        cursor = conn.execute("""INSERT INTO incomes (title, amount, received_on, user_id, currency, iqd_per_usd)
+        currency = income.currency or user["main_currency"]
+        cursor = conn.execute("""INSERT INTO incomes (title, amount_minor, received_on, user_id, currency, iqd_per_usd)
                                  VALUES (?, ?, ?, ?, ?, ?)""",
-                              (income.title, income.amount, income.received_on.isoformat(), user["id"],
-                               income.currency or user["main_currency"], rates.effective_rate(conn, user)))
+                              (income.title, minor_or_422(income.amount, currency), income.received_on.isoformat(),
+                               user["id"], currency, rates.effective_rate(conn, user)))
         conn.commit()
         return get_income_or_404(conn, user["id"], cursor.lastrowid)
 
@@ -655,10 +693,14 @@ def api_create_income(user: CurrentUser, income: IncomeIn):
 @app.put("/api/incomes/{income_id}", response_model=IncomeOut)
 def api_update_income(user: CurrentUser, income_id: int, income: IncomeIn):
     with closing(get_conn()) as conn:
-        cursor = conn.execute("""UPDATE incomes SET title = ?, amount = ?, received_on = ?, currency = COALESCE(?, currency)
+        existing = conn.execute("SELECT currency FROM incomes WHERE id = ? AND user_id = ?", (income_id, user["id"])).fetchone()
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Income not found")
+        currency = income.currency or existing["currency"]
+        cursor = conn.execute("""UPDATE incomes SET title = ?, amount_minor = ?, received_on = ?, currency = ?
                                  WHERE id = ? AND user_id = ?""",
-                              (income.title, income.amount, income.received_on.isoformat(), income.currency,
-                               income_id, user["id"]))
+                              (income.title, minor_or_422(income.amount, currency), income.received_on.isoformat(),
+                               currency, income_id, user["id"]))
         conn.commit()
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Income not found")
@@ -677,15 +719,16 @@ def api_delete_income(user: CurrentUser, income_id: int):
 
 # ---------- savings goals ----------
 
-GOALS_SQL = f"""SELECT g.id, g.name, g.target, g.currency, g.category_id, g.created_at, c.name AS category,
-                       (SELECT {AS_USD.format(t="e", a="e.price")} FROM expenses e WHERE e.category_id = g.category_id) AS usd,
-                       (SELECT {AS_IQD.format(t="e", a="e.price")} FROM expenses e WHERE e.category_id = g.category_id) AS iqd
+GOALS_SQL = f"""SELECT g.id, g.name, {MAJOR.format(a="g.target_minor", cur="g.currency")} AS target, g.currency,
+                       g.category_id, g.created_at, c.name AS category,
+                       (SELECT {AS_USD.format(t="e", a="e.price_minor")} FROM expenses e WHERE e.category_id = g.category_id) AS usd,
+                       (SELECT {AS_IQD.format(t="e", a="e.price_minor")} FROM expenses e WHERE e.category_id = g.category_id) AS iqd
                 FROM goals g JOIN categories c ON c.id = g.category_id WHERE g.user_id = ?"""
 
 
 def goal_out(row):
     return {**{k: row[k] for k in ("id", "name", "target", "currency", "category_id", "category", "created_at")},
-            "saved": rates.round_money(pick(row, row["currency"]), row["currency"])}
+            "saved": pick(row, row["currency"])}
 
 
 def own_savings_category_or_422(conn, user_id, category_id):
@@ -704,15 +747,16 @@ def api_list_goals(user: CurrentUser):
 
 def save_goal(conn, user, goal: GoalIn, goal_id=None):
     own_savings_category_or_422(conn, user["id"], goal.category_id)
+    target = minor_or_422(goal.target, goal.currency)
     try:
         if goal_id is None:
-            goal_id = conn.execute("""INSERT INTO goals (user_id, category_id, name, target, currency, created_at)
+            goal_id = conn.execute("""INSERT INTO goals (user_id, category_id, name, target_minor, currency, created_at)
                                       VALUES (?, ?, ?, ?, ?, ?)""",
-                                   (user["id"], goal.category_id, goal.name.strip(), goal.target, goal.currency,
+                                   (user["id"], goal.category_id, goal.name.strip(), target, goal.currency,
                                     int(time.time()))).lastrowid
-        elif conn.execute("""UPDATE goals SET category_id = ?, name = ?, target = ?, currency = ?
+        elif conn.execute("""UPDATE goals SET category_id = ?, name = ?, target_minor = ?, currency = ?
                              WHERE id = ? AND user_id = ?""",
-                          (goal.category_id, goal.name.strip(), goal.target, goal.currency, goal_id, user["id"])).rowcount == 0:
+                          (goal.category_id, goal.name.strip(), target, goal.currency, goal_id, user["id"])).rowcount == 0:
             raise HTTPException(status_code=404, detail="Goal not found")
     except sqlite3.IntegrityError:
         raise HTTPException(status_code=409, detail="That savings category already has a goal")

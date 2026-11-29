@@ -1,4 +1,5 @@
 # Two currencies, live rate, own rate, savings categories and goals. conftest fixes the "live" rate at 1,500 IQD per USD.
+import sqlite3
 import time
 
 import main
@@ -156,3 +157,57 @@ def test_fetch_ignores_broken_answers(monkeypatch):
                     Fake({"rates": {"IQD": 1513.9}, "time_last_update_utc": "Sun, 29 Nov 2026 00:02:31 +0000"})])
     monkeypatch.setattr(rates.httpx, "get", lambda url, timeout: next(answers))
     assert rates.fetch_live() == (1513.9, "ExchangeRate-API", "2026-11-29")
+
+
+# --- money is stored in whole minor units (cents / dinars) ---
+
+def test_sums_are_exact(client):
+    food = cat(client, "Food")
+    for price in ["0.1", "0.2"]:                       # the classic float trap: 0.1 + 0.2 = 0.30000000000000004
+        client.post("/api/expenses", content=f'{{"title": "x", "price": {price}, "category_id": {food}, '
+                                             f'"spent_on": "2026-11-10", "currency": "USD"}}',
+                    headers={"Content-Type": "application/json"})
+    assert report(client)["total"] == 0.3
+    db = sqlite3.connect(main.DB_PATH)
+    assert db.execute("SELECT price_minor FROM expenses ORDER BY id").fetchall() == [(10,), (20,)]  # cents
+
+
+def test_too_many_decimals_refused(client):
+    food, car = cat(client, "Food"), cat(client, "Car fund", "savings")
+    bad = [("/api/expenses", {"title": "x", "price": 12.345, "category_id": food, "spent_on": "2026-11-10", "currency": "USD"}),
+           ("/api/expenses", {"title": "x", "price": 1500.5, "category_id": food, "spent_on": "2026-11-10", "currency": "IQD"}),
+           ("/api/incomes", {"title": "x", "amount": 1.001, "received_on": "2026-11-10", "currency": "USD"}),
+           ("/api/goals", {"name": "Car", "target": 10.5, "currency": "IQD", "category_id": car})]
+    for path, body in bad:
+        r = client.post(path, json=body)
+        assert r.status_code == 422 and "decimal places" in r.json()["detail"], (path, r.text)
+    assert client.put(f"/api/budgets/{food}", json={"monthly_limit": 99.999, "currency": "USD"}).status_code == 422
+    assert client.post("/api/expenses", json={**bad[0][1], "price": 12.34}).status_code == 201   # 2 decimals is fine
+
+
+def test_old_float_amounts_migrate_to_whole_units(tmp_path, monkeypatch):
+    # a database from before this change (44 migrations), money stored as REAL
+    monkeypatch.setattr(main, "DB_PATH", str(tmp_path / "v44.db"))
+    all_migrations = main.MIGRATIONS
+    monkeypatch.setattr(main, "MIGRATIONS", all_migrations[:44])
+    main.run_migrations()
+    db = sqlite3.connect(main.DB_PATH)
+    db.execute("INSERT INTO users (username, password_hash, totp_secret, created_at) VALUES ('me', 'x', 'S', 0)")
+    db.execute("INSERT INTO categories (name, user_id, kind) VALUES ('Car', 1, 'savings')")
+    db.executemany("INSERT INTO expenses (title, price, category_id, spent_on, user_id, currency) VALUES (?, ?, 1, '2026-11-01', 1, ?)",
+                   [("a", 12.5, "USD"), ("b", 0.1, "USD"), ("c", 25000, "IQD")])
+    db.execute("INSERT INTO incomes (title, amount, received_on, user_id, currency) VALUES ('pay', 1750000, '2026-11-01', 1, 'IQD')")
+    db.execute("INSERT INTO budgets (category_id, monthly_limit, currency) VALUES (1, 99.99, 'USD')")
+    db.execute("INSERT INTO goals (user_id, category_id, name, target, currency, created_at) VALUES (1, 1, 'Car', 5000, 'USD', 0)")
+    db.commit()
+    db.close()
+
+    monkeypatch.setattr(main, "MIGRATIONS", all_migrations)
+    main.run_migrations()
+    db = sqlite3.connect(main.DB_PATH)
+    assert db.execute("SELECT price_minor FROM expenses ORDER BY id").fetchall() == [(1250,), (10,), (25000,)]
+    assert db.execute("SELECT amount_minor FROM incomes").fetchone() == (1750000,)
+    assert db.execute("SELECT limit_minor FROM budgets").fetchone() == (9999,)
+    assert db.execute("SELECT target_minor FROM goals").fetchone() == (500000,)
+    columns = {r[1] for r in db.execute("PRAGMA table_info(expenses)")}
+    assert "price" not in columns and "price_minor" in columns          # the float column is gone

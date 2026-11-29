@@ -187,7 +187,7 @@ def test_migration_gives_existing_data_to_the_owner(tmp_path, monkeypatch):
     assert db.execute("SELECT is_admin, totp_enabled FROM users").fetchone() == (1, 1)
     for table in ["categories", "expenses", "incomes"]:
         assert db.execute(f"SELECT user_id FROM {table}").fetchall() == [(1,)], table
-    assert db.execute("SELECT category_id, monthly_limit FROM budgets").fetchall() == [(1, 50.0)]  # budget survived
+    assert db.execute("SELECT category_id, limit_minor FROM budgets").fetchall() == [(1, 5000)]  # budget survived, in cents
     assert db.execute("PRAGMA foreign_key_check").fetchall() == []
     db.execute("INSERT INTO users (username, password_hash, totp_secret, created_at) VALUES ('b', 'x', '', 0)")
     db.execute("INSERT INTO categories (name, user_id) VALUES ('Food', 2)")    # same name, other person: allowed

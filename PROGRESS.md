@@ -90,3 +90,7 @@ Every PRD feature is done. Left: CSV export (stretch). Optional: move the browse
   `requirements.txt` (pip-audit and npm audit: 0 known vulnerabilities); CI (pytest + build + npm audit, actions pinned
   to SHAs, read-only token), Dependabot, SECURITY.md, README with screenshots; phone layout fixes for long IQD amounts
   and 6 tabs; rates shown with 2 decimals. Git history scrubbed of hostname/paths/emails before the first push.
+- **2026-11-29 (Linux):** improvement 1/6, money as whole minor units: `price_minor`, `amount_minor`, `limit_minor`,
+  `target_minor` (cents for USD, dinars for IQD; migrations 45-56 drop the REAL columns). API still speaks normal
+  amounts (exact `Decimal` in, too many decimals -> 422). Same-currency sums exact; conversions rounded once.
+  79 tests; live totals checked identical before/after on a copy (26 figure sets). Backup: `...pre-minor-units.db`.

@@ -4,6 +4,7 @@ The free sources publish the official rate once a day, so we ask at most once an
 database (one row). If every source is down we keep using the last rate we got; if we never got one, a fallback.
 """
 import time
+from decimal import Decimal
 from email.utils import parsedate_to_datetime
 
 import httpx
@@ -65,6 +66,24 @@ def convert(amount: float, from_currency: str, to_currency: str, iqd_per_usd: fl
     if from_currency == to_currency:
         return amount
     return amount / iqd_per_usd if to_currency == "USD" else amount * iqd_per_usd
+
+
+# Money is stored in whole "minor units" so sums are exact: cents for dollars, whole dinars for IQD
+# (fils aren't used in practice). Floats only appear when converting between currencies, rounded once at the end.
+MINOR_PER_MAJOR = {"USD": 100, "IQD": 1}
+
+
+def to_minor(amount: Decimal, currency: str) -> int:
+    """Decimal("12.50"), "USD" -> 1250. Refuses amounts finer than the currency allows (12.345 USD, 1500.5 IQD)."""
+    scaled = amount * MINOR_PER_MAJOR[currency]
+    if scaled != scaled.to_integral_value():
+        places = len(str(MINOR_PER_MAJOR[currency])) - 1
+        raise ValueError(f"{currency} amounts can have at most {places} decimal places")
+    return int(scaled)
+
+
+def to_major(minor: float, currency: str) -> float:
+    return minor / MINOR_PER_MAJOR[currency]
 
 
 def round_money(amount: float, currency: str) -> float:
