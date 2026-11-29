@@ -186,18 +186,18 @@ function SpendingDonut({ r }: { r: MonthlyReport }) {
 
 function SixMonths({ month, currency }: { month: string; currency: Currency }) {
   const months = [-5, -4, -3, -2, -1, 0].map((n) => shiftMonth(month, n))
-  // shortcut: 6 report calls; a dedicated /api/reports/trend endpoint would be one call if this ever feels slow
-  const reports = useLoad(() => Promise.all(months.map((m) => api.monthlyReport(m))), [month, currency])
-  if (reports.error) return <p role="alert" className="error">{reports.error}</p>
-  if (!reports.data) return <div className="bar-chart"><Loading lines={4} /></div>
+  const trend = useLoad(() => api.trend(month), [month, currency]) // one request for all 6 months
+  if (trend.error) return <p role="alert" className="error">{trend.error}</p>
+  if (!trend.data) return <div className="bar-chart"><Loading lines={4} /></div>
+  const points = trend.data.points
   return (
     <div className="bar-chart">
       <Bar
         data={{
           labels: months.map((m) => monthLabel(m, 'short')),
           datasets: [
-            { label: 'Income', data: reports.data.map((x) => x.income), backgroundColor: '#c6f432', borderRadius: 6 },
-            { label: 'Spent', data: reports.data.map((x) => x.total), backgroundColor: '#3a413c', borderRadius: 6 },
+            { label: 'Income', data: points.map((x) => x.income), backgroundColor: '#c6f432', borderRadius: 6 },
+            { label: 'Spent', data: points.map((x) => x.spent), backgroundColor: '#3a413c', borderRadius: 6 },
           ],
         }}
         options={{
@@ -214,7 +214,7 @@ function SixMonths({ month, currency }: { month: string; currency: Currency }) {
 function Recent({ month }: { month: string }) {
   const range = monthRange(month)
   const entries = useLoad(async () => {
-    const [expenses, incomes] = await Promise.all([api.listExpenses(range), api.listIncomes(range)])
+    const [expenses, incomes] = await Promise.all([api.listExpenses({ ...range, limit: 6 }), api.listIncomes({ ...range, limit: 6 })])
     return [...expenses.map(fromExpense), ...incomes.map(fromIncome)]
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, 6)

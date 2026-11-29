@@ -109,3 +109,7 @@ Every PRD feature is done. Left: CSV export (stretch). Optional: move the browse
   and auth_events(user_id, id) (migrations 57-58); gzip for the page and its files only (never /api: BREACH);
   `assets/*` cached for a year (hashed names), page `no-cache`. JS over the wire 483 KB -> 154 KB, CSS 14 -> 3.8 KB.
   84 tests; live DB at version 58 in WAL mode; backup verified after the switch.
+- **2026-11-29 (Linux):** improvement 5/6, paging: `/api/expenses` and `/api/incomes` take `limit` (newest first; no
+  limit = all), new `/api/expenses/summary` + `/api/incomes/summary` (count + total in main currency for the filters),
+  new `/api/reports/trend?month=&months=` (2 grouped queries). Ledger shows 50 + "Load more", header from the summary;
+  dashboard chart 1 request instead of 6; recent list `limit=6`. 88 tests; browser tests (paging, full app, IQD) pass.

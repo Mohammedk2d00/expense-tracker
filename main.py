@@ -419,7 +419,7 @@ def expense_filters(category: str = "", from_: Annotated[str, Query(alias="from"
     return {"category": category, "from": from_, "to": to, "q": q}
 
 
-def query_expenses(conn, user_id, filters, expense_id=None):
+def expense_where(user_id, filters, expense_id=None):
     # each condition is our own fixed text; user values only go in through ? placeholders.
     # The first condition is always the owner: nobody ever sees another person's rows.
     where, params = ["e.user_id = ?"], [user_id]
@@ -433,11 +433,17 @@ def query_expenses(conn, user_id, filters, expense_id=None):
         where.append("e.spent_on <= ?"); params.append(filters["to"])
     if filters.get("q"):
         where.append("e.title LIKE ?"); params.append(f"%{filters['q']}%")  # LIKE ignores upper/lower case
+    return " AND ".join(where), params
+
+
+def query_expenses(conn, user_id, filters, expense_id=None, limit=None):
+    where, params = expense_where(user_id, filters, expense_id)
     sql = f"""SELECT e.id, e.title, e.category_id, e.spent_on, e.currency, e.iqd_per_usd,
                      {MAJOR.format(a="e.price_minor", cur="e.currency")} AS price, c.name AS category
-              FROM expenses e JOIN categories c ON c.id = e.category_id"""
-    sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY e.spent_on DESC"
+              FROM expenses e JOIN categories c ON c.id = e.category_id
+              WHERE {where} ORDER BY e.spent_on DESC, e.id DESC"""
+    if limit is not None:
+        sql += " LIMIT ?"; params.append(limit)
     return [dict(r) for r in conn.execute(sql, params)]
 
 
@@ -530,10 +536,29 @@ def own_category_or_404(conn, user_id, category_id):
         raise HTTPException(status_code=404, detail="Category not found")
 
 
+# newest first; limit = how many to show (the page asks for 50, then "Load more" asks for 100, ...)
+Limit = Annotated[int | None, Query(ge=1, le=1000)]
+
+
+class Summary(BaseModel):
+    count: int
+    total: float       # in the person's main currency, each row converted with its own rate
+    currency: Currency
+
+
 @app.get("/api/expenses", response_model=list[ExpenseOut])
-def api_list_expenses(user: CurrentUser, filters: Annotated[dict, Depends(expense_filters)]):
+def api_list_expenses(user: CurrentUser, filters: Annotated[dict, Depends(expense_filters)], limit: Limit = None):
     with closing(get_conn()) as conn:
-        return query_expenses(conn, user["id"], filters)
+        return query_expenses(conn, user["id"], filters, limit=limit)
+
+
+# count and total of everything matching the filters (not just the rows on screen)
+@app.get("/api/expenses/summary", response_model=Summary)
+def api_expenses_summary(user: CurrentUser, filters: Annotated[dict, Depends(expense_filters)]):
+    where, params = expense_where(user["id"], filters)
+    with closing(get_conn()) as conn:
+        row = conn.execute(f"SELECT COUNT(*) AS n, {sums('e', 'e.price_minor')} FROM expenses e WHERE {where}", params).fetchone()
+    return {"count": row["n"], "total": pick(row, user["main_currency"]), "currency": user["main_currency"]}
 
 
 @app.get("/api/expenses/{expense_id}", response_model=ExpenseOut)
@@ -582,6 +607,37 @@ def api_delete_expense(user: CurrentUser, expense_id: int):
     if cursor.rowcount == 0:
         raise HTTPException(status_code=404, detail="Expense not found")
     return Response(status_code=204)
+
+
+class TrendPoint(BaseModel):
+    month: str
+    income: float
+    spent: float  # spending categories only, like the monthly report
+
+
+class Trend(BaseModel):
+    currency: Currency
+    points: list[TrendPoint]
+
+
+# income and spending for several months in two grouped queries (the chart used to make one report call per month)
+@app.get("/api/reports/trend", response_model=Trend)
+def api_trend(user: CurrentUser, month: MonthParam = None, months: Annotated[int, Query(ge=1, le=24)] = 6):
+    month = month or date.today().strftime("%Y-%m")
+    keys = [shift_month(month, n) for n in range(-(months - 1), 1)]
+    span = (user["id"], f"{keys[0]}-01", f"{shift_month(month, 1)}-01")
+    with closing(get_conn()) as conn:
+        spent = {r["m"]: r for r in conn.execute(f"""
+            SELECT substr(e.spent_on, 1, 7) AS m, {sums("e", "e.price_minor")}
+            FROM expenses e JOIN categories c ON c.id = e.category_id
+            WHERE e.user_id = ? AND c.kind = 'spending' AND e.spent_on >= ? AND e.spent_on < ? GROUP BY m""", span)}
+        income = {r["m"]: r for r in conn.execute(f"""
+            SELECT substr(i.received_on, 1, 7) AS m, {sums("i", "i.amount_minor")}
+            FROM incomes i WHERE i.user_id = ? AND i.received_on >= ? AND i.received_on < ? GROUP BY m""", span)}
+    cur = user["main_currency"]
+    zero = {"usd": 0, "iqd": 0}
+    return {"currency": cur, "points": [{"month": m, "income": pick(income.get(m, zero), cur),
+                                         "spent": pick(spent.get(m, zero), cur)} for m in keys]}
 
 
 @app.get("/api/reports/monthly", response_model=MonthlyReport)
@@ -656,8 +712,8 @@ def income_filters(from_: Annotated[str, Query(alias="from")] = "", to: str = ""
     return {"from": from_, "to": to, "q": q}
 
 
-def query_incomes(conn, user_id, filters, income_id=None):
-    # same pattern as query_expenses: always filtered by owner, user values only through ? placeholders
+def income_where(user_id, filters, income_id=None):
+    # same pattern as expense_where: always filtered by owner, user values only through ? placeholders
     where, params = ["user_id = ?"], [user_id]
     if income_id is not None:
         where.append("id = ?"); params.append(income_id)
@@ -667,10 +723,16 @@ def query_incomes(conn, user_id, filters, income_id=None):
         where.append("received_on <= ?"); params.append(filters["to"])
     if filters.get("q"):
         where.append("title LIKE ?"); params.append(f"%{filters['q']}%")
-    sql = (f"""SELECT id, title, received_on, currency, iqd_per_usd,
-                      {MAJOR.format(a="amount_minor", cur="currency")} AS amount FROM incomes WHERE """
-           + " AND ".join(where))
-    sql += " ORDER BY received_on DESC, id DESC"
+    return " AND ".join(where), params
+
+
+def query_incomes(conn, user_id, filters, income_id=None, limit=None):
+    where, params = income_where(user_id, filters, income_id)
+    sql = f"""SELECT id, title, received_on, currency, iqd_per_usd,
+                     {MAJOR.format(a="amount_minor", cur="currency")} AS amount
+              FROM incomes WHERE {where} ORDER BY received_on DESC, id DESC"""
+    if limit is not None:
+        sql += " LIMIT ?"; params.append(limit)
     return [dict(r) for r in conn.execute(sql, params)]
 
 
@@ -682,9 +744,18 @@ def get_income_or_404(conn, user_id, income_id):
 
 
 @app.get("/api/incomes", response_model=list[IncomeOut])
-def api_list_incomes(user: CurrentUser, filters: Annotated[dict, Depends(income_filters)]):
+def api_list_incomes(user: CurrentUser, filters: Annotated[dict, Depends(income_filters)], limit: Limit = None):
     with closing(get_conn()) as conn:
-        return query_incomes(conn, user["id"], filters)
+        return query_incomes(conn, user["id"], filters, limit=limit)
+
+
+@app.get("/api/incomes/summary", response_model=Summary)
+def api_incomes_summary(user: CurrentUser, filters: Annotated[dict, Depends(income_filters)]):
+    where, params = income_where(user["id"], filters)
+    with closing(get_conn()) as conn:
+        row = conn.execute(f"SELECT COUNT(*) AS n, {sums('i', 'i.amount_minor')} FROM incomes i WHERE {where}",
+                           params).fetchone()
+    return {"count": row["n"], "total": pick(row, user["main_currency"]), "currency": user["main_currency"]}
 
 
 @app.get("/api/incomes/{income_id}", response_model=IncomeOut)

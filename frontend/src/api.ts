@@ -58,7 +58,9 @@ export type CurrencySettings = {
   live: { rate: number; source: string; as_of: string }
   iqd_per_usd: number
 }
-export type Filters = { category?: string; from?: string; to?: string; q?: string }
+export type Filters = { category?: string; from?: string; to?: string; q?: string; limit?: number }
+export type Summary = { count: number; total: number; currency: Currency }
+export type Trend = { currency: Currency; points: { month: string; income: number; spent: number }[] }
 
 type ValidationError = { loc?: (string | number)[]; msg: string }
 
@@ -97,15 +99,17 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 // drop empty filters so the URL stays clean
 const query = (filters: Filters) =>
-  new URLSearchParams(Object.entries(filters).filter(([, v]) => v) as [string, string][]).toString()
+  new URLSearchParams(Object.entries(filters).filter(([, v]) => v).map(([k, v]) => [k, String(v)])).toString()
 
 export const api = {
   listExpenses: (filters: Filters = {}) => request<Expense[]>('GET', `/expenses?${query(filters)}`),
+  expenseSummary: (filters: Filters = {}) => request<Summary>('GET', `/expenses/summary?${query(filters)}`),
   createExpense: (input: ExpenseInput) => request<Expense>('POST', '/expenses', input),
   updateExpense: (id: number, input: ExpenseInput) => request<Expense>('PUT', `/expenses/${id}`, input),
   deleteExpense: (id: number) => request<void>('DELETE', `/expenses/${id}`),
 
   listIncomes: (filters: Filters = {}) => request<Income[]>('GET', `/incomes?${query(filters)}`),
+  incomeSummary: (filters: Filters = {}) => request<Summary>('GET', `/incomes/summary?${query(filters)}`),
   createIncome: (input: IncomeInput) => request<Income>('POST', '/incomes', input),
   updateIncome: (id: number, input: IncomeInput) => request<Income>('PUT', `/incomes/${id}`, input),
   deleteIncome: (id: number) => request<void>('DELETE', `/incomes/${id}`),
@@ -126,6 +130,8 @@ export const api = {
   getCurrency: () => request<CurrencySettings>('GET', '/currency'),
   setCurrency: (main_currency: Currency, rate_override: number | null) =>
     request<CurrencySettings>('PUT', '/currency', { main_currency, rate_override }),
+
+  trend: (month: string, months = 6) => request<Trend>('GET', `/reports/trend?month=${month}&months=${months}`),
 
   monthlyReport: (month?: string) =>
     request<MonthlyReport>('GET', `/reports/monthly${month ? `?month=${month}` : ''}`),
@@ -186,6 +192,7 @@ export const fromIncome = (i: Income): Entry => ({
 export const entryApi = {
   expense: {
     list: async (f: Filters) => (await api.listExpenses(f)).map(fromExpense),
+    summary: api.expenseSummary,
     create: (x: EntryInput) =>
       api.createExpense({ title: x.title, price: x.amount, spent_on: x.date, currency: x.currency, category_id: x.category_id! }),
     update: (id: number, x: EntryInput) =>
@@ -194,6 +201,7 @@ export const entryApi = {
   },
   income: {
     list: async (f: Filters) => (await api.listIncomes(f)).map(fromIncome),
+    summary: api.incomeSummary,
     create: (x: EntryInput) => api.createIncome({ title: x.title, amount: x.amount, received_on: x.date, currency: x.currency }),
     update: (id: number, x: EntryInput) =>
       api.updateIncome(id, { title: x.title, amount: x.amount, received_on: x.date, currency: x.currency }),

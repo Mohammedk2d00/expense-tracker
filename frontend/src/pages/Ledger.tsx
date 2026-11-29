@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, convert, entryApi, type Entry, type Filters } from '../api.ts'
+import { api, entryApi, type Entry, type Filters } from '../api.ts'
 import { useMe } from '../me.ts'
 import EntryForm from '../components/EntryForm.tsx'
 import TransactionList, { entryKey } from '../components/TransactionList.tsx'
@@ -8,6 +8,7 @@ import { Icon, Loading, Modal, Money, useToast, wait } from '../components/ui.ts
 import { useLoad } from '../useLoad.ts'
 
 const FILTER_KEYS = ['category', 'from', 'to', 'q'] as const
+const PAGE = 50 // rows per "Load more"
 
 // The Expenses page and the Income page: the same list, filters and add/edit dialog.
 // Income has no categories, so the category pills and field are left out for it.
@@ -19,7 +20,11 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
   // filters live in the URL (?category=1&q=pizza), so a filtered view survives a refresh or a bookmark
   const [params, setParams] = useSearchParams()
   const filters: Filters = Object.fromEntries(FILTER_KEYS.map((k) => [k, params.get(k) ?? '']))
-  const entries = useLoad(() => source.list(filters), [kind, params.toString()])
+  // show the newest PAGE rows; "Load more" raises the limit (the header total comes from the summary, so it always
+  // covers everything matching the filters, not only the rows on screen)
+  const [limit, setLimit] = useState(PAGE)
+  const entries = useLoad(() => source.list({ ...filters, limit }), [kind, params.toString(), limit])
+  const summary = useLoad(() => source.summary(filters), [kind, params.toString()])
   const categories = useLoad(api.listCategories)
   const [editing, setEditing] = useState<Entry | 'new' | null>(null)
   const [error, setError] = useState<string>()
@@ -33,6 +38,7 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
     const next = new URLSearchParams(params)
     if (value) next.set(key, value)
     else next.delete(key)
+    setLimit(PAGE)
     setParams(next, { replace: true })
   }
 
@@ -44,6 +50,7 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
       await Promise.all([source.remove(e.id), wait(320)])
       toast(`Deleted "${e.title}"`)
       entries.reload()
+      summary.reload()
     } catch (err) {
       setLeaving(undefined)
       setError((err as Error).message)
@@ -52,8 +59,8 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
 
   const { main_currency: main } = useMe()
   const rows = entries.data ?? []
-  // mixed USD and IQD rows: the total is in the main currency, each row converted with its own day's rate
-  const total = rows.reduce((sum, e) => sum + convert(e.amount, e.currency, main, e.rate), 0)
+  const count = summary.data?.count ?? rows.length
+  const total = summary.data?.total ?? 0 // main currency, each row converted with its own day's rate
   const noCategories = isExpense && categories.data?.length === 0
 
   return (
@@ -61,9 +68,9 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
       <div className="page-head">
         <div>
           <p className="muted small" style={{ margin: 0 }}>
-            {params.size ? 'Filtered total' : 'All time'} · {rows.length} {rows.length === 1 ? 'entry' : 'entries'}
+            {params.size ? 'Filtered total' : 'All time'} · {count} {count === 1 ? 'entry' : 'entries'}
           </p>
-          <h1>{isExpense ? 'Expenses' : 'Income'} <Money value={total} currency={main} className={isExpense ? 'muted' : 'positive'} /></h1>
+          <h1>{isExpense ? 'Expenses' : 'Income'} <Money value={total} currency={summary.data?.currency ?? main} className={isExpense ? 'muted' : 'positive'} /></h1>
         </div>
         <button className="btn btn-primary" onClick={() => setEditing('new')} disabled={noCategories}>
           <Icon name="plus" /> Add {label}
@@ -113,6 +120,11 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
             empty={params.size ? 'Nothing matches these filters.' : `No ${label} yet.`}
           />
         )}
+        {rows.length < count && (
+          <button className="btn" onClick={() => setLimit((l) => l + PAGE)}>
+            Load more ({count - rows.length} older)
+          </button>
+        )}
       </section>
 
       <Modal open={editing !== null} title={editing === 'new' ? `Add ${label}` : `Edit ${label}`} onClose={() => setEditing(null)}>
@@ -127,6 +139,7 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
             toast(editing === 'new' ? `${isExpense ? 'Expense' : 'Income'} added` : 'Changes saved')
             setEditing(null)
             entries.reload()
+            summary.reload()
           }}
         />
       </Modal>
