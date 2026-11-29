@@ -64,22 +64,23 @@ The session cookie is `Secure`, so sign in over `https://` or `http://localhost`
 
 ## Deploy
 
-1. Build the frontend for the path it will live under: `cd frontend && npm run build` (at the root of its own host)
-   or `BASE_PATH=/expenses npm run build` (under a path).
-2. Create the admin: `DB_PATH=~/.local/share/expense-tracker/tracker.db .venv/bin/python manage.py create-user`.
-3. Install the service: `sudo BIND=127.0.0.1 PORT=8110 BASE_PATH=/expenses bash deploy/install.sh`
-   (options in the script header).
+1. `sudo BIND=127.0.0.1 PORT=8110 BASE_PATH= bash deploy/install.sh`: system user `expense-tracker` (no login, no
+   sudo), `/opt/expense-tracker` (read-only code), `/var/lib/expense-tracker` (data), `/etc/expense-tracker` (config),
+   sandboxed systemd service. Options are in the script header.
+2. `bash deploy/deploy.sh`: runs the tests, builds the frontend, copies the code to `/opt`, updates the venv,
+   restarts and health-checks, rolling back to the previous version if it doesn't come up. Run it for every change.
+3. Create the admin: `bash deploy/manage.sh create-user` (choose a password, scan the QR code).
 4. Give it a public HTTPS address, either:
    - **its own host** (recommended: no other site shares its origin): the Tailscale sidecar in
-     [`deploy/tailscale/`](deploy/tailscale/) publishes it with Funnel at `https://<name>.<tailnet>.ts.net/`
-     (build and install with an empty `BASE_PATH`); or
-   - **a path on an existing site** behind a reverse proxy; a Caddy example is in [`deploy/expenses.caddy`](deploy/expenses.caddy).
+     [`deploy/tailscale/`](deploy/tailscale/) publishes it with Funnel at `https://<name>.<tailnet>.ts.net/`; or
+   - **a path on an existing site** behind a reverse proxy (install with `BASE_PATH=/expenses`); a Caddy example is in
+     [`deploy/expenses.caddy`](deploy/expenses.caddy).
 
-Accounts on the server: `python manage.py create-user | reset-password <user> | reset-2fa <user> | sign-out-all | unlock`.
+Accounts on the server: `bash deploy/manage.sh create-user | reset-password <user> | reset-2fa <user> | sign-out-all | unlock`.
 
 ### Backups
 
-`bash deploy/backup-setup.sh` sets up a nightly encrypted backup (systemd timer, 03:30): a consistent SQLite snapshot,
+After `install.sh`, `bash deploy/backup-setup.sh` sets up a nightly encrypted backup (systemd timer, 03:30): a consistent SQLite snapshot,
 integrity-checked, compressed with zstd and encrypted with gpg (AES-256) using a passphrase only you keep. It keeps 14
 days locally and uploads to Nextcloud over WebDAV (a rolling file per weekday plus one per month), from where the
 Nextcloud desktop app can sync it to another computer. Restore: `bash deploy/restore.sh <backup file> <new.db>`.

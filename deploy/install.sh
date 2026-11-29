@@ -1,40 +1,56 @@
 #!/usr/bin/env bash
-# Installs (or updates) the Expense Tracker as a systemd service that starts at boot and restarts on crashes.
+# One-time (and repeatable) server set-up for the Expense Tracker. Run with sudo, then ship the code with deploy.sh:
 #
-#   sudo BIND=127.0.0.1 PORT=8110 BASE_PATH=/expenses bash deploy/install.sh
+#   sudo BIND=127.0.0.1 PORT=8110 BASE_PATH= bash deploy/install.sh
+#   bash deploy/deploy.sh
 #
-# BIND        address to listen on: where your reverse proxy can reach it (default 127.0.0.1; e.g. a Docker bridge IP)
-# PORT        port to listen on (default 8110)
-# BASE_PATH   URL path the proxy serves the app under (default /expenses; empty = root of its own host).
-#             Build the frontend with the same value.
-# DATA_DIR    where the database lives (default ~/.local/share/expense-tracker of the user running sudo)
-# ALLOW_FROM  optional subnet for a ufw rule so the proxy may reach PORT (e.g. 172.18.0.0/16)
-#
-# Create the first (admin) account before or after:  DB_PATH=$DATA_DIR/tracker.db .venv/bin/python manage.py create-user
+# Creates:  system user "expense-tracker" (no login shell, no sudo)
+#           /opt/expense-tracker      read-only copy of the code + its venv (filled by deploy.sh)
+#           /var/lib/expense-tracker  the database and local backups (only the service user can read it)
+#           /etc/expense-tracker      service.env (BIND/PORT/BASE_PATH) and, for backups, backup.env + backup.passphrase
+# Settings (environment):
+#   BIND        where the app listens, reachable by your proxy/sidecar only (default 127.0.0.1)
+#   PORT        default 8110
+#   BASE_PATH   "" = root of its own host (default), or e.g. /expenses under a path
+#   ALLOW_FROM  optional subnet for a ufw rule so a proxy network may reach PORT (e.g. 172.18.0.0/16)
+#   IMPORT_DB   optional existing tracker.db to copy in (only if there is no database yet)
 set -euo pipefail
-[ "$(id -u)" = 0 ] || { echo "Run with sudo: sudo bash deploy/install.sh" >&2; exit 1; }
-RUN_USER=${SUDO_USER:?Run it with sudo from your normal account, not as root directly}
-APP_DIR=$(cd "$(dirname "$0")/.." && pwd)
-RUN_HOME=$(getent passwd "$RUN_USER" | cut -d: -f6)
-DATA_DIR=${DATA_DIR:-$RUN_HOME/.local/share/expense-tracker}
+[ "$(id -u)" = 0 ] || { echo "Run with sudo" >&2; exit 1; }
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+SVC=expense-tracker
+APP_DIR=/opt/expense-tracker
+DATA_DIR=/var/lib/expense-tracker
+CONF_DIR=/etc/expense-tracker
 BIND=${BIND:-127.0.0.1}
 PORT=${PORT:-8110}
-BASE_PATH=${BASE_PATH-/expenses}  # set BASE_PATH= (empty) to serve at the root of its own host
-
+BASE_PATH=${BASE_PATH-}
 [[ "$PORT" =~ ^[0-9]+$ ]] || { echo "PORT must be a number" >&2; exit 1; }
-[ -x "$APP_DIR/.venv/bin/uvicorn" ] || { echo "Set up the venv first: python -m venv .venv && .venv/bin/pip install -r requirements.txt" >&2; exit 1; }
-[ -f "$APP_DIR/frontend/dist/index.html" ] || { echo "Build the frontend first: cd frontend && BASE_PATH=$BASE_PATH npm run build" >&2; exit 1; }
 
-install -d -m 700 -o "$RUN_USER" -g "$RUN_USER" "$DATA_DIR"
-sed -e "s|@USER@|$RUN_USER|g" -e "s|@APP_DIR@|$APP_DIR|g" -e "s|@DATA_DIR@|$DATA_DIR|g" \
-    -e "s|@BIND@|$BIND|g" -e "s|@PORT@|$PORT|g" -e "s|@BASE_PATH@|$BASE_PATH|g" \
-    "$APP_DIR/deploy/expense-tracker.service.in" > /etc/systemd/system/expense-tracker.service
-chmod 644 /etc/systemd/system/expense-tracker.service
-if [ -n "${ALLOW_FROM:-}" ]; then
-  ufw allow from "$ALLOW_FROM" to "$BIND" port "$PORT" proto tcp comment 'expense tracker via reverse proxy'
+id "$SVC" >/dev/null 2>&1 || useradd --system --home-dir "$DATA_DIR" --no-create-home --shell /usr/sbin/nologin "$SVC"
+install -d -m 755 -o root -g root "$APP_DIR"
+install -d -m 700 -o "$SVC" -g "$SVC" "$DATA_DIR" "$DATA_DIR/backups"
+install -d -m 750 -o root -g "$SVC" "$CONF_DIR"
+printf 'BIND=%q\nPORT=%q\nBASE_PATH=%q\n' "$BIND" "$PORT" "$BASE_PATH" > "$CONF_DIR/service.env"
+chown root:"$SVC" "$CONF_DIR/service.env" && chmod 640 "$CONF_DIR/service.env"
+
+if [ -n "${IMPORT_DB:-}" ] && [ ! -e "$DATA_DIR/tracker.db" ]; then
+  sqlite3 "$IMPORT_DB" ".backup '$DATA_DIR/tracker.db'"   # consistent copy, even with WAL
+  chown "$SVC:$SVC" "$DATA_DIR/tracker.db" && chmod 600 "$DATA_DIR/tracker.db"
+  echo "imported $IMPORT_DB"
 fi
+
+render() {  # render <template> <target>
+  sed -e "s|@USER@|$SVC|g" -e "s|@APP_DIR@|$APP_DIR|g" -e "s|@DATA_DIR@|$DATA_DIR|g" -e "s|@CONF_DIR@|$CONF_DIR|g" \
+      -e "s|@BIND@|$BIND|g" -e "s|@PORT@|$PORT|g" -e "s|@BASE_PATH@|$BASE_PATH|g" "$1" > "$2"
+  chmod 644 "$2"
+}
+render "$REPO/deploy/expense-tracker.service.in" /etc/systemd/system/expense-tracker.service
+if [ -f "$CONF_DIR/backup.env" ]; then
+  render "$REPO/deploy/expense-tracker-backup.service.in" /etc/systemd/system/expense-tracker-backup.service
+  install -m 644 "$REPO/deploy/expense-tracker-backup.timer" /etc/systemd/system/expense-tracker-backup.timer
+fi
+[ -n "${ALLOW_FROM:-}" ] && ufw allow from "$ALLOW_FROM" to "$BIND" port "$PORT" proto tcp comment 'expense tracker via proxy'
 systemctl daemon-reload
 systemctl enable expense-tracker
-systemctl restart expense-tracker
-sleep 2
-systemctl --no-pager --lines=5 status expense-tracker
+[ -f "$CONF_DIR/backup.env" ] && systemctl enable --now expense-tracker-backup.timer
+echo "Set up. Now ship the code: bash deploy/deploy.sh"

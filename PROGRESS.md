@@ -119,3 +119,8 @@ client on Windows.
   security, models, common, web, 9 routers); `main.py` is 23 lines of wiring. Moved by a script that kept every piece
   and all 114 comments verbatim; tests point at `app.db`; `manage.py` runs migrations itself. 88 tests + browser
   regression (21 + 9 checks) pass; live restarted. All 6 improvements done.
+- **2026-11-29 (Linux):** extras: background rate refresh; CSV export (UTF-8 BOM, formula-injection guard); admin
+  "sudo mode" (fresh code, 5 min per session, migration 59); dedicated system user `expense-tracker` with code in
+  /opt (read-only), data in /var/lib, config in /etc; `deploy/install.sh` (one-time), `deploy/deploy.sh` (test, build,
+  ship, venv, restart, health check, rollback), `deploy/manage.sh`. Live migrated: service and backups run as the new
+  user; it can't write its code, read /home/atlas or sudo. 95 tests.

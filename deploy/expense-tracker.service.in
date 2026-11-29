@@ -1,4 +1,5 @@
 # systemd service template for the Expense Tracker. deploy/install.sh fills in the @...@ values.
+# Runs as its own system user (no login, no sudo) from a read-only copy of the code that deploy/deploy.sh ships.
 [Unit]
 Description=Expense Tracker (FastAPI + React)
 After=network-online.target docker.service
@@ -17,7 +18,7 @@ RestartSec=5
 # Sandbox: read-only system and home except the data folder, no privileges, no devices, capped memory.
 NoNewPrivileges=yes
 ProtectSystem=strict
-ProtectHome=read-only
+ProtectHome=yes
 ReadWritePaths=@DATA_DIR@
 PrivateTmp=yes
 PrivateDevices=yes

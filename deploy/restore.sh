@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Turns a backup file back into a database:  bash deploy/restore.sh tracker-Mon.db.zst.gpg restored.db
 # Asks for the backup passphrase (or reads it from $PASSPHRASE_FILE if set). Never overwrites an existing file; stop the service and swap files yourself:
-#   sudo systemctl stop expense-tracker && mv restored.db ~/.local/share/expense-tracker/tracker.db && sudo systemctl start expense-tracker
+#   sudo systemctl stop expense-tracker && sudo install -o expense-tracker -g expense-tracker -m 600 restored.db \
+#     /var/lib/expense-tracker/tracker.db && sudo systemctl start expense-tracker
 set -euo pipefail
 umask 077
 src=${1:?usage: restore.sh <backup.db.zst.gpg> <output.db>}

@@ -58,22 +58,24 @@ fastapi run main.py                  # app + API on http://127.0.0.1:8000
 ```
 
 ## Deployment
-- Sandboxed systemd service rendered from `deploy/expense-tracker.service.in` by `sudo ... bash deploy/install.sh`.
-  Preferred: its own host via the Tailscale sidecar in `deploy/tailscale/` (Funnel, app at `/`, `BASE_PATH` empty,
-  `__Host-` cookie). Alternative: behind a reverse proxy at a path prefix (`deploy/expenses.caddy`, `BASE_PATH=/expenses`).
-- **Real data:** `~/.local/share/expense-tracker/tracker.db` (not the `tracker.db` in this folder).
-- **Backups:** `deploy/backup.sh` (nightly timer `expense-tracker-backup`, set up by `deploy/backup-setup.sh`;
-  settings + Nextcloud app password in `~/.config/expense-tracker/backup.env`, passphrase in `backup.passphrase`,
-  both 600, never in the repo). Restore with `deploy/restore.sh`.
+- **One-time:** `sudo BIND=... PORT=... BASE_PATH= bash deploy/install.sh` creates the system user `expense-tracker`
+  (no login, no sudo), `/opt/expense-tracker` (read-only code + venv), `/var/lib/expense-tracker` (database, local
+  backups), `/etc/expense-tracker` (service.env, backup.env, backup.passphrase) and the systemd units.
+- **Ship every change:** `bash deploy/deploy.sh` (tests, frontend build for the configured BASE_PATH, copy to /opt,
+  venv update if requirements changed, restart, health check, automatic rollback to `/opt/expense-tracker.prev`).
+  Never edit files in /opt by hand.
+- **Real data:** `/var/lib/expense-tracker/tracker.db` (not the `tracker.db` in this folder).
+- **Accounts on the server:** `bash deploy/manage.sh create-user|reset-password [user]|reset-2fa [user]|sign-out-all|unlock`.
+- **Backups:** `deploy/backup.sh`, nightly timer `expense-tracker-backup` (set up by `deploy/backup-setup.sh`), runs as
+  the service user; restore with `deploy/restore.sh`.
+- Public address: own host via the Tailscale sidecar in `deploy/tailscale/` (app at `/`, `__Host-` cookie), or a path
+  behind a reverse proxy (`deploy/expenses.caddy`). Server specifics: `CLAUDE.local.md`.
 - Accounts: the first account is the **admin** (2FA required). The admin creates other people on the Settings page
-  (no public sign-up); for them 2FA is optional. **Every person's data is private**: categories, expenses and income
-  carry `user_id`, budgets belong to a category. Every query must filter by the signed-in user (`CurrentUser`);
-  ids from requests are checked with `own_category_or_404` / `... AND user_id = ?`. `tests/test_users.py` guards this.
-- Server CLI: `DB_PATH=~/.local/share/expense-tracker/tracker.db .venv/bin/python manage.py
-  create-user|reset-password [user]|reset-2fa [user]|sign-out-all|unlock`.
-- Ship a change: build the frontend with the same `BASE_PATH` the service uses (see `CLAUDE.local.md`), then
-  `sudo systemctl restart expense-tracker`.
-- Security rules: every `/api` route needs a session by default (`require_auth` in `main.py`); only paths in
+  (no public sign-up); for them 2FA is optional. Admin account changes need a fresh code (`POST /api/auth/confirm`,
+  5 minutes per session). **Every person's data is private**: categories, expenses and income carry `user_id`, budgets
+  belong to a category. Every query must filter by the signed-in user (`CurrentUser`); ids from requests are checked
+  with `own_category_or_404` / `... AND user_id = ?`. `tests/test_users.py` guards this.
+- Security rules: every `/api` route needs a session by default (`require_auth` in `app/security.py`); only paths in
   `PUBLIC_PATHS` are open. Never weaken the cookie flags, CSP, Origin check, lockout or 2FA without the owner's OK.
 
 ## Safety rules

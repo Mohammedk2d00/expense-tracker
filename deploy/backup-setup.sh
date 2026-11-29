@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# One-time set-up of the nightly backup. Run as your normal user (it uses sudo only to install the timer):
+# One-time set-up of the nightly encrypted backup (after deploy/install.sh). Run as your normal user:
 #   bash deploy/backup-setup.sh
 # Before: in Nextcloud, Settings > Security > "Create new app password" (name it "expense-tracker-backup").
+# Writes /etc/expense-tracker/backup.env and backup.passphrase (readable by root and the service user only),
+# runs a first backup as the service user, and installs the 03:30 timer.
 set -euo pipefail
 umask 077
-APP_DIR=$(cd "$(dirname "$0")/.." && pwd)
-CONF=$HOME/.config/expense-tracker
-ENV_FILE=$CONF/backup.env
-PASSPHRASE_FILE=$CONF/backup.passphrase
-DATA_DIR=${DATA_DIR:-$HOME/.local/share/expense-tracker}
-mkdir -p "$CONF" && chmod 700 "$CONF"
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+CONF_DIR=/etc/expense-tracker
+DATA_DIR=/var/lib/expense-tracker
 
 read -rp "Nextcloud address (e.g. https://cloud.example:8444): " url
 read -rp "Nextcloud username: " user
@@ -18,35 +17,27 @@ read -rp "Nextcloud folder for backups [Backups/expense-tracker]: " dir
 dir=${dir:-Backups/expense-tracker}
 
 {
-  printf 'DB_PATH=%q\nLOCAL_DIR=%q\nPASSPHRASE_FILE=%q\nKEEP_LOCAL=14\n' "$DATA_DIR/tracker.db" "$DATA_DIR/backups" "$PASSPHRASE_FILE"
+  printf 'DB_PATH=%q\nLOCAL_DIR=%q\nPASSPHRASE_FILE=%q\nKEEP_LOCAL=14\n' "$DATA_DIR/tracker.db" "$DATA_DIR/backups" "$CONF_DIR/backup.passphrase"
   printf 'NEXTCLOUD_URL=%q\nNEXTCLOUD_USER=%q\nNEXTCLOUD_APP_PASSWORD=%q\nNEXTCLOUD_DIR=%q\n' "${url%/}" "$user" "$pass" "$dir"
-} > "$ENV_FILE"
-chmod 600 "$ENV_FILE"
+} | sudo install -m 640 -o root -g expense-tracker /dev/stdin "$CONF_DIR/backup.env"
 
-if [ ! -s "$PASSPHRASE_FILE" ]; then
-  openssl rand -base64 32 > "$PASSPHRASE_FILE"
-  chmod 600 "$PASSPHRASE_FILE"
+if ! sudo test -s "$CONF_DIR/backup.passphrase"; then
+  phrase=$(openssl rand -base64 32)
+  printf '%s\n' "$phrase" | sudo install -m 640 -o root -g expense-tracker /dev/stdin "$CONF_DIR/backup.passphrase"
   echo
   echo "================================================================================"
   echo " BACKUP PASSPHRASE (shown once). Save it in your password manager NOW."
   echo " Without it the backups can't be opened, e.g. if this server dies:"
   echo
-  echo "   $(cat "$PASSPHRASE_FILE")"
+  echo "   $phrase"
   echo "================================================================================"
   read -rp "Press Enter once it is saved... "
 fi
 
+# shellcheck disable=SC1090
+source <(sudo cat "$CONF_DIR/service.env")
+sudo BIND="$BIND" PORT="$PORT" BASE_PATH="$BASE_PATH" bash "$REPO/deploy/install.sh" >/dev/null  # adds the backup timer
 echo "Running a first backup..."
-BACKUP_ENV=$ENV_FILE bash "$APP_DIR/deploy/backup.sh"
-
-echo "Installing the nightly timer (sudo)..."
-tmp=$(mktemp)
-sed -e "s|@USER@|$USER|g" -e "s|@HOME@|$HOME|g" -e "s|@ENV_FILE@|$ENV_FILE|g" -e "s|@APP_DIR@|$APP_DIR|g" \
-    -e "s|@DATA_DIR@|$DATA_DIR|g" "$APP_DIR/deploy/expense-tracker-backup.service.in" > "$tmp"
-sudo install -m 644 "$tmp" /etc/systemd/system/expense-tracker-backup.service
-sudo install -m 644 "$APP_DIR/deploy/expense-tracker-backup.timer" /etc/systemd/system/expense-tracker-backup.timer
-rm -f "$tmp"
-sudo systemctl daemon-reload
-sudo systemctl enable --now expense-tracker-backup.timer
-systemctl list-timers expense-tracker-backup.timer --no-pager | head -3
-echo "Done. Check a run any time: journalctl -u expense-tracker-backup -n 20"
+sudo systemctl start expense-tracker-backup.service
+sudo journalctl -u expense-tracker-backup -n 3 --no-pager -o cat
+systemctl list-timers expense-tracker-backup.timer --no-pager | head -2
