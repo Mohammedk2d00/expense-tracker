@@ -4,19 +4,45 @@ import os
 # ":memory:" is a throwaway in-memory database, so importing main never touches tracker.db.
 os.environ["DB_PATH"] = ":memory:"
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
+import auth
 import main
+
+OWNER, PASSWORD = "owner", "correct horse battery staple"
 
 
 # A fixture is setup code pytest runs before each test that asks for it by name.
-# Any test with a "client" parameter gets a fresh, empty database and a fake browser.
+# Any test with an "anon" parameter gets a fresh, empty database and a fake browser that is NOT signed in.
 @pytest.fixture
-def client(tmp_path, monkeypatch):
+def anon(tmp_path, monkeypatch):
     # tmp_path = a new empty folder pytest creates for this one test
     monkeypatch.setattr(main, "DB_PATH", str(tmp_path / "test.db"))
+    monkeypatch.setattr(auth, "SCRYPT_N", 2**4)  # real hashing is deliberately slow; tests use a tiny cost
     main.run_migrations()
-    # TestClient sends requests straight to the app, no server needed.
-    # follow_redirects=False so tests can check the 303 redirect itself.
-    return TestClient(main.app, follow_redirects=False)
+    # TestClient sends requests straight to the app, no server needed. https:// because the session cookie
+    # is Secure (HTTPS only). follow_redirects=False so tests can check a redirect itself.
+    return TestClient(main.app, base_url="https://testserver", follow_redirects=False)
+
+
+@pytest.fixture
+def owner_secret(anon):
+    """Creates the owner account; returns its 2FA secret."""
+    with main.get_conn() as conn:
+        secret = auth.create_user(conn, OWNER, PASSWORD)
+    return secret
+
+
+def code_for(secret, offset=0):
+    return auth.totp_code(secret, int(time.time() // auth.TOTP_PERIOD) + offset)
+
+
+# Any test with a "client" parameter gets the same fresh database, already signed in as the owner.
+@pytest.fixture
+def client(anon, owner_secret):
+    response = anon.post("/api/auth/login", json={"username": OWNER, "password": PASSWORD, "code": code_for(owner_secret)})
+    assert response.status_code == 200, response.text
+    return anon

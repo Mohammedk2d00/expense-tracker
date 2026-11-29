@@ -14,11 +14,15 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F6 | JSON API and charts | Done, committed 2026-11-28 |
 | F7 | React frontend (replaces Jinja pages + styling) | Done, committed 2026-11-28 |
 | F7b | Income + dashboard redesign (dark, lime accent) | Done, committed 2026-11-28 |
-| F8 | Deployment | Not started |
+| F10 | Login (owner only, password + 2FA) | Done, committed 2026-11-28 |
+| F8 | Deployment | Login + deploy files done 2026-11-28; owner must create the account and run `sudo bash deploy/install.sh` |
 
 ## Next step
-F8 deployment. The host must run `npm run build` in `frontend/` (or the built `dist/` must be uploaded) before starting FastAPI,
-and keep `tracker.db` across restarts. Update the Notion PRD for the React change if not done yet.
+1. Owner, in a terminal on the server:
+   `DB_PATH=~/.local/share/expense-tracker/tracker.db .venv/bin/python manage.py create-user` (scan the QR code),
+   then `sudo bash deploy/install.sh`.
+2. Check https://<your-host>:10000/expenses/ from a phone on mobile data.
+3. Then: GitHub repo + README.
 
 ## Open questions
 - Where the project lives and how machines share it (home server setup in progress, 2026-11-27).
@@ -61,3 +65,10 @@ and keep `tracker.db` across restarts. Update the Notion PRD for the React chang
   sliding tab indicator, count-up numbers, donut sweep and staggered bars, budget bars grow, dialog pop in/out,
   rows slide in / flash when added or edited / slide out on delete, category chips pop, toasts, loading shimmer.
   All switched off under the system "reduce motion" setting. Deletes now ask for confirmation.
+- **2026-11-28/29 (Linux):** login. Owner-only account (no sign-up page), scrypt password hash, TOTP 2FA required,
+  random session token in an HttpOnly/Secure/SameSite=Strict cookie (DB stores only its SHA-256; idle 24 h,
+  max 7 days), lockout with growing waits after 3 failures, generic errors, replay-proof codes, Origin check,
+  CSP and other headers, no-store on /api, docs off in production, audit log on a new Settings page
+  (change password, sign out / sign out everywhere). Deploy: systemd unit (sandboxed, data in
+  ~/.local/share/expense-tracker), Caddy route `/expenses`, ufw rule for 8110. 51 pytest tests; browser tests pass at
+  `/` and behind a prefix-stripping proxy at `/expenses/`.

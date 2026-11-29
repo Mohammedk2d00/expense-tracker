@@ -1,0 +1,181 @@
+"""Security building blocks for the login: password hashing, two-factor codes, sessions, and lockout.
+
+Everything here uses only Python's standard library, and every function takes an open sqlite3 connection,
+so main.py (the web app) and manage.py (the command-line tool) share exactly the same rules.
+"""
+import base64
+import hashlib
+import hmac
+import os
+import secrets
+import struct
+import time
+from urllib.parse import quote
+
+# ---------- passwords: scrypt, a deliberately slow, memory-hard hash ----------
+# OWASP's recommended scrypt settings: each guess costs ~128 MB of memory and a noticeable fraction of a second,
+# so a stolen database can't be brute-forced cheaply. The settings are stored inside each hash, so they can be
+# raised later without breaking existing passwords. (Tests lower SCRYPT_N to stay fast.)
+SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**17, 8, 1
+MIN_PASSWORD, MAX_PASSWORD = 12, 256
+
+
+def _b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()
+
+
+def hash_password(password: str) -> str:
+    salt = os.urandom(16)  # a fresh random salt per password: equal passwords never get equal hashes
+    key = hashlib.scrypt(password.encode(), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P,
+                         maxmem=256 * 1024 * 1024, dklen=32)
+    return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${_b64(salt)}${_b64(key)}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        _, n, r, p, salt, key = stored.split("$")
+        candidate = hashlib.scrypt(password.encode(), salt=base64.b64decode(salt), n=int(n), r=int(r), p=int(p),
+                                   maxmem=256 * 1024 * 1024, dklen=32)
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(candidate, base64.b64decode(key))  # constant time: no clues from timing
+
+
+_dummy_hash = None
+
+
+def dummy_hash() -> str:
+    """Checked against when the username doesn't exist, so an unknown user takes as long as a wrong password."""
+    global _dummy_hash
+    if _dummy_hash is None:
+        _dummy_hash = hash_password(secrets.token_hex(16))
+    return _dummy_hash
+
+
+def password_problem(password: str) -> str | None:
+    if len(password) < MIN_PASSWORD:
+        return f"Use at least {MIN_PASSWORD} characters."
+    if len(password) > MAX_PASSWORD:
+        return f"Use at most {MAX_PASSWORD} characters."
+    return None
+
+
+# ---------- two-factor codes: TOTP (RFC 6238), what Google Authenticator, Authy etc. use ----------
+TOTP_PERIOD, TOTP_DIGITS = 30, 6
+
+
+def new_totp_secret() -> str:
+    return base64.b32encode(os.urandom(20)).decode()  # 160 random bits, the size RFC 4226 recommends
+
+
+def totp_code(secret: str, step: int) -> str:
+    digest = hmac.new(base64.b32decode(secret), struct.pack(">Q", step), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    number = struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF
+    return str(number % 10**TOTP_DIGITS).zfill(TOTP_DIGITS)
+
+
+def verify_totp(secret: str, code: str, last_step: int, now: float | None = None) -> int | None:
+    """Returns the time step the code belongs to, or None. Accepts one step of clock drift either way,
+    and never a step at or before last_step, so a code that was already used can't be replayed."""
+    current = int((now if now is not None else time.time()) // TOTP_PERIOD)
+    for step in (current - 1, current, current + 1):
+        if step > last_step and hmac.compare_digest(totp_code(secret, step), code):
+            return step
+    return None
+
+
+def totp_uri(secret: str, username: str) -> str:
+    label = quote(f"Expense Tracker:{username}")
+    return f"otpauth://totp/{label}?secret={secret}&issuer=Expense%20Tracker&digits={TOTP_DIGITS}&period={TOTP_PERIOD}"
+
+
+# ---------- users ----------
+
+def create_user(conn, username: str, password: str) -> str:
+    """Adds the account and returns its new 2FA secret (shown once, to put in the authenticator app)."""
+    problem = password_problem(password)
+    if problem:
+        raise ValueError(problem)
+    secret = new_totp_secret()
+    conn.execute("INSERT INTO users (username, password_hash, totp_secret, created_at) VALUES (?, ?, ?, ?)",
+                 (username.strip(), hash_password(password), secret, int(time.time())))
+    return secret
+
+
+# ---------- sessions: a random token in a cookie; the database keeps only its SHA-256 ----------
+SESSION_IDLE = 24 * 3600        # signed out after a day without using the app
+SESSION_MAX = 7 * 24 * 3600     # and after a week no matter what
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def new_session(conn, user_id: int, user_agent: str = "") -> str:
+    token = secrets.token_urlsafe(32)  # 256 random bits: impossible to guess
+    now = int(time.time())
+    conn.execute("INSERT INTO sessions (token_hash, user_id, created_at, last_seen, user_agent) VALUES (?, ?, ?, ?, ?)",
+                 (_token_hash(token), user_id, now, now, user_agent[:200]))
+    return token  # only the cookie ever holds the real token; a leaked database can't be used to sign in
+
+
+def session_user(conn, token: str | None):
+    """The signed-in user for this cookie, or None. Expired sessions are deleted on sight."""
+    if not token:
+        return None
+    key = _token_hash(token)
+    row = conn.execute("""SELECT s.created_at, s.last_seen, u.id, u.username FROM sessions s
+                          JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?""", (key,)).fetchone()
+    if row is None:
+        return None
+    now = int(time.time())
+    if now - row["last_seen"] > SESSION_IDLE or now - row["created_at"] > SESSION_MAX:
+        conn.execute("DELETE FROM sessions WHERE token_hash = ?", (key,))
+        conn.commit()
+        return None
+    if now - row["last_seen"] > 60:  # refresh "last seen" at most once a minute, not on every request
+        conn.execute("UPDATE sessions SET last_seen = ? WHERE token_hash = ?", (now, key))
+        conn.commit()
+    return row
+
+
+def end_session(conn, token: str | None) -> None:
+    if token:
+        conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_token_hash(token),))
+
+
+def end_other_sessions(conn, user_id: int, keep_token: str | None = None) -> None:
+    conn.execute("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?",
+                 (user_id, _token_hash(keep_token) if keep_token else ""))
+
+
+# ---------- lockout: from the 3rd failed sign-in in a row, each try must wait 1, 2, 4, 8 ... up to 900 seconds ----------
+# One counter for the whole app (there is only one account), so guessing usernames doesn't get around it.
+FREE_TRIES, MAX_LOCK = 3, 15 * 60
+
+
+def lock_remaining(conn) -> int:
+    row = conn.execute("SELECT locked_until FROM login_throttle WHERE id = 1").fetchone()
+    return max(0, row["locked_until"] - int(time.time())) if row else 0
+
+
+def record_failure(conn) -> None:
+    row = conn.execute("SELECT failures FROM login_throttle WHERE id = 1").fetchone()
+    failures = (row["failures"] if row else 0) + 1
+    wait = min(2 ** (failures - FREE_TRIES), MAX_LOCK) if failures >= FREE_TRIES else 0
+    conn.execute("""INSERT INTO login_throttle (id, failures, locked_until) VALUES (1, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET failures = excluded.failures, locked_until = excluded.locked_until""",
+                 (failures, int(time.time()) + wait))
+
+
+def record_success(conn) -> None:
+    conn.execute("DELETE FROM login_throttle WHERE id = 1")
+
+
+# ---------- audit trail shown on the Settings page ----------
+
+def log_event(conn, event: str, ip: str = "", user_agent: str = "") -> None:
+    conn.execute("INSERT INTO auth_events (at, event, ip, user_agent) VALUES (?, ?, ?, ?)",
+                 (int(time.time()), event, ip[:64], user_agent[:200]))
+    conn.execute("DELETE FROM auth_events WHERE id NOT IN (SELECT id FROM auth_events ORDER BY id DESC LIMIT 200)")

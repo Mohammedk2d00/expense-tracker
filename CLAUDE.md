@@ -19,7 +19,8 @@ Changed 2026-11-28: **finishing fast is the goal; learning is no longer a goal.*
 - Stack: FastAPI JSON API, SQLite (plain `sqlite3`, no ORM), pytest; React + TypeScript (Vite) frontend with
   React Router and Chart.js, styled by our own `frontend/src/theme.css` (dark theme, lime accent, CSS variables;
   no CSS framework). Python venv in `.venv/`.
-- `main.py`: the whole backend (DB helper, migrations, Pydantic models, `/api/...` routes). At the end it serves
+- `main.py`: the whole backend (DB helper, migrations, Pydantic models, `/api/...` routes, auth guard, security headers).
+- `auth.py`: password hashing (scrypt), TOTP 2FA, sessions, lockout, audit log. `manage.py`: account CLI. At the end it serves
   the built React app from `frontend/dist`, with unknown non-`/api` paths falling back to `index.html`.
 - `frontend/src/`: `api.ts` (every API call, types, formatting, category colours), `useLoad.ts` (data-loading hook),
   `charts.ts`, `components/` (`ui.tsx` icons/Money/Modal/Progress, `EntryForm.tsx`, `TransactionList.tsx`),
@@ -43,6 +44,18 @@ cd frontend && npm install && npm run dev   # app on http://localhost:5173, /api
 cd frontend && npm run build && cd ..
 fastapi run main.py                  # app + API on http://127.0.0.1:8000
 ```
+
+## Deployment (home server)
+- Live at https://<your-host>:10000/expenses/ : Tailscale Funnel :10000 -> Caddy :8099
+  (`<proxy-config>/expenses.caddy`, copy of `deploy/expenses.caddy`) -> systemd service
+  `expense-tracker` on 172.18.0.1:8110 (`deploy/expense-tracker.service`, installed by `sudo bash deploy/install.sh`).
+- **Real data:** `~/.local/share/expense-tracker/tracker.db` (not the `tracker.db` in this folder).
+- Login: one owner account, password + TOTP. Manage it on the server with `manage.py`
+  (`DB_PATH=~/.local/share/expense-tracker/tracker.db .venv/bin/python manage.py create-user|reset-password|reset-2fa|sign-out-all|unlock`).
+- Ship a change: `cd frontend && BASE_PATH=/expenses npm run build && cd .. && sudo systemctl restart expense-tracker`.
+  A plain `npm run build` (no BASE_PATH) makes a build for `/` that breaks the live site.
+- Security rules: every `/api` route needs a session by default (`require_auth` in `main.py`); only paths in
+  `PUBLIC_PATHS` are open. Never weaken the cookie flags, CSP, Origin check, lockout or 2FA without the owner's OK.
 
 ## Safety rules
 - Tests must never touch `tracker.db` (the real data). `DB_PATH` env var picks the database file.

@@ -1,10 +1,13 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { authApi } from './api.ts'
 import { Icon, Intro, ToastProvider, type IconName } from './components/ui.tsx'
 import Budgets from './pages/Budgets.tsx'
 import Categories from './pages/Categories.tsx'
 import Dashboard from './pages/Dashboard.tsx'
 import Ledger from './pages/Ledger.tsx'
+import Login from './pages/Login.tsx'
+import Settings from './pages/Settings.tsx'
 
 const NAV: [string, string, IconName][] = [
   ['/', 'Dashboard', 'grid'],
@@ -15,9 +18,30 @@ const NAV: [string, string, IconName][] = [
 ]
 
 export default function App() {
-  const location = useLocation()
   const [introDone, setIntroDone] = useState(false)
   const finishIntro = useCallback(() => setIntroDone(true), []) // stable, so Intro's effect doesn't re-run
+  // undefined = still asking the server, null = signed out, string = signed in as this user
+  const [user, setUser] = useState<string | null>()
+
+  useEffect(() => {
+    authApi.me().then((me) => setUser(me.username), () => setUser(null))
+    const expired = () => setUser(null) // any API call answered 401: the session is over
+    window.addEventListener('auth:expired', expired)
+    return () => window.removeEventListener('auth:expired', expired)
+  }, [])
+
+  return (
+    <ToastProvider>
+      <Intro onDone={finishIntro} />
+      {introDone && user === null && <Login onSignedIn={setUser} />}
+      {introDone && user && <Shell username={user} onSignedOut={() => setUser(null)} />}
+    </ToastProvider>
+  )
+}
+
+// The signed-in app: header, navigation and pages.
+function Shell({ username, onSignedOut }: { username: string; onSignedOut: () => void }) {
+  const location = useLocation()
   const indicator = useSlidingIndicator(location.pathname)
 
   const links = NAV.map(([to, label, icon]) => (
@@ -27,37 +51,36 @@ export default function App() {
     </NavLink>
   ))
   return (
-    <ToastProvider>
-      <Intro onDone={finishIntro} />
-      <div className="shell">
-        <header className="topbar">
-          <Link to="/" className="brand">
-            <span className="brand-mark"><Icon name="wallet" /></span>
-            Expense Tracker
-          </Link>
-          <nav className="tabs" aria-label="Main" ref={indicator.navRef}>
-            {indicator.style && <span className="tab-indicator" style={indicator.style} />}
-            {links}
-          </nav>
-        </header>
-        {/* on phones the same links move to a bar at the bottom of the screen */}
-        <nav className="bottom-nav" aria-label="Main (mobile)">{links}</nav>
-        {/* a new key per page replays the entrance animation; wait for the intro so it plays where you can see it */}
-        {introDone && (
-          <main key={location.pathname} className="page">
-            <Routes>
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/expenses" element={<Ledger kind="expense" />} />
-              <Route path="/income" element={<Ledger kind="income" />} />
-              <Route path="/budgets" element={<Budgets />} />
-              <Route path="/categories" element={<Categories />} />
-              <Route path="/reports" element={<Navigate to="/" replace />} />
-              <Route path="*" element={<h1>Page not found</h1>} />
-            </Routes>
-          </main>
-        )}
-      </div>
-    </ToastProvider>
+    <div className="shell">
+      <header className="topbar">
+        <Link to="/" className="brand">
+          <span className="brand-mark"><Icon name="wallet" /></span>
+          Expense Tracker
+        </Link>
+        <nav className="tabs" aria-label="Main" ref={indicator.navRef}>
+          {indicator.style && <span className="tab-indicator" style={indicator.style} />}
+          {links}
+        </nav>
+        <NavLink to="/settings" className="icon-btn account-btn" aria-label={`Settings (signed in as ${username})`}>
+          <Icon name="user" />
+        </NavLink>
+      </header>
+      {/* on phones the same links move to a bar at the bottom of the screen */}
+      <nav className="bottom-nav" aria-label="Main (mobile)">{links}</nav>
+      {/* a new key per page replays the entrance animation */}
+      <main key={location.pathname} className="page">
+        <Routes>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/expenses" element={<Ledger kind="expense" />} />
+          <Route path="/income" element={<Ledger kind="income" />} />
+          <Route path="/budgets" element={<Budgets />} />
+          <Route path="/categories" element={<Categories />} />
+          <Route path="/settings" element={<Settings username={username} onSignedOut={onSignedOut} />} />
+          <Route path="/reports" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<h1>Page not found</h1>} />
+        </Routes>
+      </main>
+    </div>
   )
 }
 

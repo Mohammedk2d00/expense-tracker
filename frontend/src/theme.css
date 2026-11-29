@@ -543,6 +543,65 @@ dialog::backdrop {
   gap: 12px;
 }
 
+/* ---------- sign-in and settings ---------- */
+.login-screen {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px 16px;
+}
+.login-card {
+  width: min(400px, 100%);
+  padding: 32px 28px;
+  animation: pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.login-head {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  text-align: center;
+}
+.login-head p {
+  margin: 0;
+}
+.brand-mark.big {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  margin-bottom: 8px;
+}
+.code-input {
+  font-size: 1.4rem !important;
+  letter-spacing: 0.45em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.login-error {
+  margin: 0;
+  animation: shake 0.4s ease;
+}
+.account-btn {
+  margin-left: 8px;
+  width: 40px;
+  height: 40px;
+}
+.account-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.danger-btn {
+  color: var(--danger);
+}
+.tx.activity {
+  grid-template-columns: 10px 1fr auto;
+}
+@keyframes shake {
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
 /* ---------- motion ---------- */
 @keyframes rise {
   from { opacity: 0; transform: translateY(16px); }

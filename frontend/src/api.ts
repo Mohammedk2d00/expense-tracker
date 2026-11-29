@@ -40,15 +40,29 @@ function errorText(detail: unknown): string | undefined {
   if (Array.isArray(detail)) return (detail as ValidationError[]).map((d) => `${d.loc?.at(-1)}: ${d.msg}`).join('; ')
 }
 
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+// BASE_URL is "/" locally and "/expenses/" on the server (set at build time), so calls go to the right place
+const API = `${import.meta.env.BASE_URL}api`
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(`${API}${path}`, {
     method,
+    credentials: 'same-origin',
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!res.ok) {
     const data = await res.json().catch(() => null)
-    throw new Error(errorText(data?.detail) ?? `${res.status} ${res.statusText}`)
+    // session ended (signed out elsewhere, expired): tell the app to show the sign-in screen
+    if (res.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event('auth:expired'))
+    throw new ApiError(res.status, errorText(data?.detail) ?? `${res.status} ${res.statusText}`)
   }
   return (res.status === 204 ? undefined : await res.json()) as T
 }
@@ -78,6 +92,19 @@ export const api = {
 
   monthlyReport: (month?: string) =>
     request<MonthlyReport>('GET', `/reports/monthly${month ? `?month=${month}` : ''}`),
+}
+
+export type AuthEvent = { at: number; event: string; ip: string | null; user_agent: string | null }
+
+export const authApi = {
+  me: () => request<{ username: string }>('GET', '/auth/me'),
+  login: (username: string, password: string, code: string) =>
+    request<{ username: string }>('POST', '/auth/login', { username, password, code }),
+  logout: () => request<void>('POST', '/auth/logout'),
+  logoutAll: () => request<void>('POST', '/auth/logout-all'),
+  changePassword: (current_password: string, new_password: string, code: string) =>
+    request<void>('POST', '/auth/password', { current_password, new_password, code }),
+  activity: () => request<AuthEvent[]>('GET', '/auth/activity'),
 }
 
 // One shape for both expenses and income, so lists and forms are written once.

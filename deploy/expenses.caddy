@@ -1,0 +1,11 @@
+# Expense Tracker (has its own login with 2FA): internet -> Funnel :10000 -> Caddy :8099 -> host 172.18.0.1:8110.
+# Copied into <proxy-config>/ (imported by the :8099 site). Caddy strips /expenses before passing on.
+redir /expenses /expenses/
+handle_path /expenses/* {
+	request_body {
+		max_size 1MB
+	}
+	reverse_proxy 172.18.0.1:8110 {
+		header_up X-Forwarded-Prefix /expenses
+	}
+}

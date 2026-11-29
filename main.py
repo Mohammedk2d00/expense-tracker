@@ -12,7 +12,9 @@ from datetime import date
 from typing import Annotated
 import sqlite3
 from contextlib import closing
+from urllib.parse import urlsplit
 import os
+import auth
 
 # which database file to use. Tests and the deployed app set DB_PATH to their own file;
 # when it is not set, we use tracker.db like before.
@@ -27,8 +29,62 @@ def get_conn():
     conn.execute("PRAGMA foreign_keys = ON")
     return conn 
 
+
+# ---------- login settings ----------
+# BASE_PATH: where the app lives behind the proxy ("/expenses" in production, "" locally); the session cookie
+# is limited to that path. DOCS=0 hides /docs and /openapi.json in production, so strangers can't map the API.
+BASE_PATH = os.environ.get("BASE_PATH", "").rstrip("/")
+DOCS = os.environ.get("DOCS", "1") != "0"
+# __Secure- prefix: browsers refuse this cookie unless it is also marked Secure (HTTPS only)
+SESSION_COOKIE = "__Secure-session"
+PUBLIC_PATHS = {"/api/auth/login", "/api/auth/logout"}  # everything else under /api needs a signed-in user
+
+
+def require_auth(request: Request):
+    """Runs before every route (see FastAPI(dependencies=...) below), so a new route is protected by default."""
+    if request.url.path in PUBLIC_PATHS:
+        return
+    with closing(get_conn()) as conn:
+        user = auth.session_user(conn, request.cookies.get(SESSION_COOKIE))
+    if user is None:
+        raise HTTPException(status_code=401, detail="Not signed in")
+    request.state.user = user
+
+
 # create the web app. everytime fast api runs, it search for this variable, and it can create also other routes using it.
-app = FastAPI()
+app = FastAPI(dependencies=[Depends(require_auth)],
+              docs_url="/docs" if DOCS else None, redoc_url=None, openapi_url="/openapi.json" if DOCS else None)
+
+
+# Headers that tell the browser to lock the page down: only load our own scripts and styles, never show the app
+# inside another site's frame, don't guess file types, don't leak the URL to other sites.
+SECURITY_HEADERS = {
+    "Content-Security-Policy": ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                                "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; "
+                                "frame-ancestors 'none'; form-action 'self'"),
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    # Cross-site request forgery guard (on top of the SameSite=Strict cookie): a change sent from a page on
+    # another site carries that site's Origin header, so refuse it.
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin = request.headers.get("origin")
+        host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+        if origin and urlsplit(origin).hostname != urlsplit(f"//{host}").hostname:
+            return JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)
+    response = await call_next(request)
+    response.headers.update(SECURITY_HEADERS)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"  # money data never sits in a browser or proxy cache
+    return response
 
 
 # Migrations: every change to the database structure, in order. Never edit or remove an old one;
@@ -84,6 +140,27 @@ MIGRATIONS = [
     received_on TEXT NOT NULL)
     """,
     "CREATE INDEX idx_incomes_received_on ON incomes(received_on)",
+    # 13-16: login. One owner account (created with manage.py), sessions stored as token hashes,
+    # a failed-login counter for the lockout, and an audit trail of sign-ins.
+    """
+    CREATE TABLE users(
+    id INTEGER PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    totp_secret TEXT NOT NULL,
+    totp_last_step INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL)
+    """,
+    """
+    CREATE TABLE sessions(
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL,
+    user_agent TEXT)
+    """,
+    "CREATE TABLE login_throttle(id INTEGER PRIMARY KEY CHECK (id = 1), failures INTEGER NOT NULL, locked_until INTEGER NOT NULL)",
+    "CREATE TABLE auth_events(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, event TEXT NOT NULL, ip TEXT, user_agent TEXT)",
 ]
 
 # in a function so tests can run the migrations again on a fresh test database.
@@ -430,6 +507,118 @@ def api_delete_income(income_id: int):
     if cursor.rowcount == 0:
         raise HTTPException(status_code=404, detail="Income not found")
     return Response(status_code=204)
+
+
+# ---------- login ----------
+
+class LoginIn(BaseModel):
+    username: str = Field(max_length=64)
+    password: str = Field(max_length=auth.MAX_PASSWORD)
+    code: str = Field(pattern=r"^\d{6}$")
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(max_length=auth.MAX_PASSWORD)
+    new_password: str = Field(max_length=auth.MAX_PASSWORD)
+    code: str = Field(pattern=r"^\d{6}$")
+
+
+class AuthEvent(BaseModel):
+    at: int
+    event: str
+    ip: str | None
+    user_agent: str | None
+
+
+def client_info(request: Request):
+    # the first X-Forwarded-For address is the visitor as seen by the proxy; shown in the activity list only
+    ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (request.client.host if request.client else "")
+    return ip, request.headers.get("user-agent", "")
+
+
+def set_session_cookie(response: Response, token: str):
+    # HttpOnly: page scripts can't read it. Secure: HTTPS only. SameSite=Strict: never sent from other sites' pages.
+    response.set_cookie(SESSION_COOKIE, token, max_age=auth.SESSION_MAX, path=f"{BASE_PATH}/",
+                        secure=True, httponly=True, samesite="strict")
+
+
+def check_password_and_code(conn, user, password: str, code: str, request: Request, event: str):
+    """Shared by sign-in and password change: honours the lockout, checks both secrets, counts failures.
+    The error never says which part was wrong."""
+    wait = auth.lock_remaining(conn)
+    if wait:
+        raise HTTPException(status_code=429, detail=f"Too many failed attempts. Try again in {wait} seconds.",
+                            headers={"Retry-After": str(wait)})
+    password_ok = auth.verify_password(password, user["password_hash"] if user else auth.dummy_hash())
+    step = auth.verify_totp(user["totp_secret"], code, user["totp_last_step"]) if user and password_ok else None
+    if step is None:
+        auth.record_failure(conn)
+        auth.log_event(conn, f"{event}_failed", *client_info(request))
+        conn.commit()
+        raise HTTPException(status_code=401, detail="Wrong username, password or code")
+    conn.execute("UPDATE users SET totp_last_step = ? WHERE id = ?", (step, user["id"]))  # this code is now used up
+    auth.record_success(conn)
+
+
+@app.post("/api/auth/login")
+def api_login(body: LoginIn, request: Request, response: Response):
+    with closing(get_conn()) as conn:
+        user = conn.execute("SELECT * FROM users WHERE username = ?", (body.username.strip(),)).fetchone()
+        check_password_and_code(conn, user, body.password, body.code, request, "sign_in")
+        token = auth.new_session(conn, user["id"], request.headers.get("user-agent", ""))
+        auth.log_event(conn, "sign_in", *client_info(request))
+        conn.commit()
+    set_session_cookie(response, token)
+    return {"username": user["username"]}
+
+
+@app.post("/api/auth/logout", status_code=204)
+def api_logout(request: Request):
+    with closing(get_conn()) as conn:
+        auth.end_session(conn, request.cookies.get(SESSION_COOKIE))
+        conn.commit()
+    response = Response(status_code=204)
+    response.delete_cookie(SESSION_COOKIE, path=f"{BASE_PATH}/", secure=True, httponly=True, samesite="strict")
+    return response
+
+
+@app.get("/api/auth/me")
+def api_me(request: Request):
+    return {"username": request.state.user["username"]}
+
+
+# sign out every device, including this one
+@app.post("/api/auth/logout-all", status_code=204)
+def api_logout_all(request: Request):
+    with closing(get_conn()) as conn:
+        auth.end_other_sessions(conn, request.state.user["id"])
+        auth.log_event(conn, "signed_out_everywhere", *client_info(request))
+        conn.commit()
+    response = Response(status_code=204)
+    response.delete_cookie(SESSION_COOKIE, path=f"{BASE_PATH}/", secure=True, httponly=True, samesite="strict")
+    return response
+
+
+# needs the current password and a fresh code; every other device is signed out afterwards
+@app.post("/api/auth/password", status_code=204)
+def api_change_password(body: PasswordChangeIn, request: Request):
+    problem = auth.password_problem(body.new_password)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
+    with closing(get_conn()) as conn:
+        user = conn.execute("SELECT * FROM users WHERE id = ?", (request.state.user["id"],)).fetchone()
+        check_password_and_code(conn, user, body.current_password, body.code, request, "password_change")
+        conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.new_password), user["id"]))
+        auth.end_other_sessions(conn, user["id"], keep_token=request.cookies.get(SESSION_COOKIE))
+        auth.log_event(conn, "password_changed", *client_info(request))
+        conn.commit()
+    return Response(status_code=204)
+
+
+@app.get("/api/auth/activity", response_model=list[AuthEvent])
+def api_auth_activity():
+    with closing(get_conn()) as conn:
+        return [dict(r) for r in conn.execute("SELECT at, event, ip, user_agent FROM auth_events ORDER BY id DESC LIMIT 20")]
 
 
 # ---------- React app: the built files from frontend/dist (run "npm run build" in frontend/) ----------
