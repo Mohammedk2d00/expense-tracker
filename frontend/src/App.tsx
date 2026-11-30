@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { authApi, type Me } from './api.ts'
+import { clearLoadCache } from './useLoad.ts'
 import { MeContext } from './me.ts'
 import { Icon, Intro, ToastProvider, type IconName } from './components/ui.tsx'
 import Budgets from './pages/Budgets.tsx'
@@ -26,14 +27,21 @@ export default function App() {
   const [introDone, setIntroDone] = useState(false)
   const finishIntro = useCallback(() => setIntroDone(true), []) // stable, so Intro's effect doesn't re-run
   // undefined = still asking the server, null = signed out, otherwise the signed-in person
-  const [user, setUser] = useState<Me | null>()
+  const [user, setSignedIn] = useState<Me | null>()
+  // a different person (or nobody) from now on: forget every cached answer before anything renders with it
+  const setUser = useCallback((me: Me | null) => {
+    if (me?.username !== user?.username) clearLoadCache()
+    setSignedIn(me)
+  }, [user?.username])
 
   useEffect(() => {
-    authApi.me().then(setUser, () => setUser(null))
+    authApi.me().then(setSignedIn, () => setSignedIn(null))
+  }, [])
+  useEffect(() => {
     const expired = () => setUser(null) // any API call answered 401: the session is over
     window.addEventListener('auth:expired', expired)
     return () => window.removeEventListener('auth:expired', expired)
-  }, [])
+  }, [setUser])
 
   return (
     <ToastProvider>

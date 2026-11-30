@@ -2,115 +2,58 @@ import { useState } from 'react'
 import { Bar, Doughnut } from 'react-chartjs-2'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
-  api, categoryColor, fromExpense, rateLabel, fromIncome, money, monthLabel, monthRange, shiftMonth, type Currency, type MonthlyReport,
+  api, categoryColor, fromExpense, rateLabel, fromIncome, money, monthLabel, monthRange, shiftMonth, today, type Currency,
+  type MonthlyReport,
 } from '../api.ts'
 import { barAnimation, donutAnimation } from '../charts.ts'
 import DueList, { dueSoon } from '../components/DueList.tsx'
 import TransactionList from '../components/TransactionList.tsx'
 import { Icon, Loading, Money, MonthSwitch, Progress } from '../components/ui.tsx'
+import { useMe } from '../me.ts'
 import { useLoad } from '../useLoad.ts'
 
 const pct = (n: number) => `${Math.abs(n).toFixed(0)}%`
 
 export default function Dashboard() {
-  const month = useSearchParams()[0].get('month') ?? undefined // no month: the server picks this month
+  const month = useSearchParams()[0].get('month') ?? today().slice(0, 7)
   const report = useLoad(() => api.monthlyReport(month), [month])
   const [added, setAdded] = useState(0) // bumped when a due item is added, so every card below reloads
 
   if (report.error) return <p role="alert" className="error">{report.error}</p>
-  if (!report.data) return <Loading />
-  return <MonthView key={added} r={report.data} onChange={() => { report.reload(); setAdded((n) => n + 1) }} />
+  // the cards that don't need the report (trend, goals, due items, recent) load at the same time as it, not after it
+  return <MonthView key={added} month={month} r={report.data} onChange={() => { report.reload(); setAdded((n) => n + 1) }} />
 }
 
-function MonthView({ r, onChange }: { r: MonthlyReport; onChange: () => void }) {
-  const cur = r.currency
-  const change = r.prev_total > 0 ? ((r.total - r.prev_total) / r.prev_total) * 100 : null
-  const leftShare = r.income > 0 ? (r.left / r.income) * 100 : null
-  const budgeted = r.categories.filter((c) => c.monthly_limit !== null)
-  const budgetTotal = budgeted.reduce((s, c) => s + c.monthly_limit!, 0)
-  const budgetLeft = budgetTotal - budgeted.reduce((s, c) => s + c.total, 0)
-
+function MonthView({ month, r, onChange }: { month: string; r?: MonthlyReport; onChange: () => void }) {
+  const cur = useMe().main_currency
   return (
     <div className="stack">
       <div className="page-head">
         <div>
-          <p className="muted small" style={{ margin: 0 }}>Overview · in {cur} · 1 USD = {rateLabel(r.iqd_per_usd)} IQD</p>
-          <h1>{monthLabel(r.month)}</h1>
+          <p className="muted small" style={{ margin: 0 }}>Overview · in {cur}{r && ` · 1 USD = ${rateLabel(r.iqd_per_usd)} IQD`}</p>
+          <h1>{monthLabel(month)}</h1>
         </div>
-        <MonthSwitch month={r.month} prev={r.prev_month} next={r.next_month} to="/" />
+        <MonthSwitch month={month} prev={shiftMonth(month, -1)} next={shiftMonth(month, 1)} to="/" />
       </div>
 
-      <div className="grid stats">
-        <div className="card accent">
-          <div className="spread">
-            <span className="stat-label muted">Left</span>
-            {leftShare !== null && <span className="chip" title="Share of income not spent or put aside">{leftShare.toFixed(0)}%</span>}
-          </div>
-          <div className="stat-value"><Money value={r.left} currency={cur} /></div>
-        </div>
-        <div className="card">
-          <span className="stat-label">Income</span>
-          <div className="stat-value"><Money value={r.income} currency={cur} /></div>
-        </div>
-        <div className="card">
-          <div className="spread">
-            <span className="stat-label">Spent</span>
-            {change !== null && (
-              <span className={`chip ${change > 0 ? 'bad' : 'good'}`} title="Compared with last month">
-                {change > 0 ? '▲' : '▼'} {pct(change)}
-              </span>
-            )}
-          </div>
-          <div className="stat-value"><Money value={r.total} currency={cur} /></div>
-        </div>
-        <div className="card">
-          <span className="stat-label row" style={{ gap: 6 }}><Icon name="piggy" size={16} /> Put aside</span>
-          <div className="stat-value"><Money value={r.put_aside} currency={cur} /></div>
-        </div>
-      </div>
+      {r ? <Stats r={r} /> : <Loading lines={2} />}
 
       <DueSoon onChange={onChange} />
 
       <div className="grid dash">
         <section className="card span-5">
           <div className="card-head"><h2>Spending by category</h2></div>
-          <SpendingDonut r={r} />
+          {r ? <SpendingDonut r={r} /> : <Loading />}
         </section>
         <section className="card span-7">
           <div className="card-head">
             <h2>Income vs spending</h2>
             <span className="muted small">Last 6 months</span>
           </div>
-          <SixMonths month={r.month} currency={cur} />
+          <SixMonths month={month} currency={cur} />
         </section>
         <section className="card span-5">
-          <div className="card-head">
-            <h2>Budgets</h2>
-            {budgeted.length > 0 ? (
-              <span className={`small ${budgetLeft < 0 ? 'negative' : 'muted'}`}>
-                {budgetLeft < 0 ? `${money(-budgetLeft, cur)} over` : `${money(budgetLeft, cur)} left`}
-              </span>
-            ) : (
-              <Link to="/budgets" className="muted small">Manage</Link>
-            )}
-          </div>
-          {budgeted.length === 0 ? (
-            <p className="empty">No budgets yet. <Link to="/budgets">Set one</Link></p>
-          ) : (
-            <div className="stack">
-              {budgeted.map((c) => (
-                <div key={c.category_id}>
-                  <div className="spread small" style={{ marginBottom: 6 }}>
-                    <span className="row"><span className="dot" style={{ background: categoryColor(c.category_id) }} />{c.name}</span>
-                    <span className="muted">
-                      <span className={c.total > c.monthly_limit! ? 'negative' : ''}>{money(c.total, cur)}</span> / {money(c.monthly_limit!, cur)}
-                    </span>
-                  </div>
-                  <Progress spent={c.total} limit={c.monthly_limit!} />
-                </div>
-              ))}
-            </div>
-          )}
+          {r ? <BudgetsSummary r={r} /> : <><div className="card-head"><h2>Budgets</h2></div><Loading /></>}
         </section>
         <section className="card span-7">
           <div className="card-head">
@@ -127,10 +70,84 @@ function MonthView({ r, onChange }: { r: MonthlyReport; onChange: () => void }) 
               <Link to="/income" className="muted">Income</Link>
             </div>
           </div>
-          <Recent month={r.month} />
+          <Recent month={month} />
         </section>
       </div>
     </div>
+  )
+}
+
+function Stats({ r }: { r: MonthlyReport }) {
+  const cur = r.currency
+  const change = r.prev_total > 0 ? ((r.total - r.prev_total) / r.prev_total) * 100 : null
+  const leftShare = r.income > 0 ? (r.left / r.income) * 100 : null
+  return (
+    <div className="grid stats">
+      <div className="card accent">
+        <div className="spread">
+          <span className="stat-label muted">Left</span>
+          {leftShare !== null && <span className="chip" title="Share of income not spent or put aside">{leftShare.toFixed(0)}%</span>}
+        </div>
+        <div className="stat-value"><Money value={r.left} currency={cur} /></div>
+      </div>
+      <div className="card">
+        <span className="stat-label">Income</span>
+        <div className="stat-value"><Money value={r.income} currency={cur} /></div>
+      </div>
+      <div className="card">
+        <div className="spread">
+          <span className="stat-label">Spent</span>
+          {change !== null && (
+            <span className={`chip ${change > 0 ? 'bad' : 'good'}`} title="Compared with last month">
+              {change > 0 ? '▲' : '▼'} {pct(change)}
+            </span>
+          )}
+        </div>
+        <div className="stat-value"><Money value={r.total} currency={cur} /></div>
+      </div>
+      <div className="card">
+        <span className="stat-label row" style={{ gap: 6 }}><Icon name="piggy" size={16} /> Put aside</span>
+        <div className="stat-value"><Money value={r.put_aside} currency={cur} /></div>
+      </div>
+    </div>
+  )
+}
+
+function BudgetsSummary({ r }: { r: MonthlyReport }) {
+  const cur = r.currency
+  const budgeted = r.categories.filter((c) => c.monthly_limit !== null)
+  const budgetTotal = budgeted.reduce((s, c) => s + c.monthly_limit!, 0)
+  const budgetLeft = budgetTotal - budgeted.reduce((s, c) => s + c.total, 0)
+  return (
+    <>
+      <div className="card-head">
+        <h2>Budgets</h2>
+        {budgeted.length > 0 ? (
+          <span className={`small ${budgetLeft < 0 ? 'negative' : 'muted'}`}>
+            {budgetLeft < 0 ? `${money(-budgetLeft, cur)} over` : `${money(budgetLeft, cur)} left`}
+          </span>
+        ) : (
+          <Link to="/budgets" className="muted small">Manage</Link>
+        )}
+      </div>
+      {budgeted.length === 0 ? (
+        <p className="empty">No budgets yet. <Link to="/budgets">Set one</Link></p>
+      ) : (
+        <div className="stack">
+          {budgeted.map((c) => (
+            <div key={c.category_id}>
+              <div className="spread small" style={{ marginBottom: 6 }}>
+                <span className="row"><span className="dot" style={{ background: categoryColor(c.category_id) }} />{c.name}</span>
+                <span className="muted">
+                  <span className={c.total > c.monthly_limit! ? 'negative' : ''}>{money(c.total, cur)}</span> / {money(c.monthly_limit!, cur)}
+                </span>
+              </div>
+              <Progress spent={c.total} limit={c.monthly_limit!} />
+            </div>
+          ))}
+        </div>
+      )}
+    </>
   )
 }
 

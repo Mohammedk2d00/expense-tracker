@@ -38,7 +38,7 @@ Changed 2026-11-28: **finishing fast is the goal; learning is no longer a goal.*
   `pages/` (Dashboard, Ledger = Expenses and Income, Budgets, Goals, Repeating, Categories, Settings, Login); `me.ts` = signed-in person context.
 - The Jinja2 pages (`templets/`) were removed on 2026-11-28 when React replaced them.
 - `frontend/e2e/`: Playwright browser tests (`npm run test:e2e`); `e2e/server.py` starts the app on a throwaway DB
-  with test accounts (owner = admin + 2FA, alice/bob/carol/dave password-only, carol has 120 expenses) and a fixed rate.
+  with test accounts (owner = admin + 2FA, alice/bob/carol/dave/erin password-only, carol has 120 expenses) and a fixed rate.
 - `tests/`: pytest suite against the API; `conftest.py` gives each test a fresh temporary database and an admin
   ("client" = signed in, "anon" = not signed in).
 - `cheatsheet.md`: the owner's syntax reference. Keep the owner's "My notes" section untouched.

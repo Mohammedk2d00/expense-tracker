@@ -137,3 +137,7 @@ system username path once; scrub with a history rewrite + force push only if the
   can't start (missing libnss3 on this server); browser checks done through the Playwright MCP browser, CI runs e2e.
   #2 monthly plan shipped (migrations 62-63, `/api/plan`, card on Budgets). One-line form text boxes now keep at least
   140px at every width (the budget limit box was ~35px on desktop). 114 tests.
+  Speed: pages keep their last data in memory (`useLoad` cache, cleared on sign-in/out) and refresh it in the
+  background; the Dashboard's cards load in parallel instead of waiting for the monthly report. Measured with 200 ms
+  latency + 4x slower CPU: first dashboard 1.9 s -> 1.4 s, returning to a page 0.3-0.4 s -> mostly under 0.2 s.
+  Funnel traffic goes through Tailscale's Frankfurt relay (~200 ms per request), which the app can't change.

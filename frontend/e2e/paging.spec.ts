@@ -37,3 +37,19 @@ test('long lists, dashboard requests and CSV export', async ({ page }) => {
   expect(lines.slice(1).every((l) => l.includes(',Rent,450.00,USD,'))).toBe(true)
   noErrors()
 })
+
+// Pages keep their last data in memory for quick tab switches; the next person signing in on the same tab must never
+// see it, not even for a moment.
+test('switching accounts never shows the previous person\'s data', async ({ page }) => {
+  await signIn(page, 'carol')
+  await page.locator('.tabs').getByRole('link', { name: 'Expenses' }).click()
+  await expect(page.locator('.tx')).toHaveCount(50)
+  await page.goto('/settings')
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await page.getByLabel('Username').fill('erin')
+  await page.getByLabel('Password').fill('erin passphrase 123')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.locator('.tabs').getByRole('link', { name: 'Expenses' }).click()
+  await expect(page.locator('main')).toContainText('0 entries')
+  await expect(page.locator('main .tx')).toHaveCount(0)
+})

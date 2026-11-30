@@ -24,7 +24,7 @@ db.run_migrations()
 conn = db.get_conn()
 auth.create_user(conn, "owner", "owner passphrase 123", is_admin=True)
 conn.execute("UPDATE users SET totp_secret = ? WHERE username = 'owner'", (os.environ["E2E_TOTP_SECRET"],))
-for name in ("alice", "bob", "carol", "dave"):               # password-only accounts, one per spec
+for name in ("alice", "bob", "carol", "dave", "erin"):       # password-only accounts, one per spec
     auth.create_user(conn, name, f"{name} passphrase 123")
 
 # carol gets 120 expenses so the list needs "Load more"
