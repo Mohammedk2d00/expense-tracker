@@ -14,6 +14,7 @@ import httpx
 REFRESH_SECONDS = 3600          # ask the sources at most once an hour
 RETRY_SECONDS = 300             # if they are all down, try again in 5 minutes, not on every request
 FALLBACK_RATE = 1500.0          # only used if no source has ever answered
+FALLBACK_SOURCE = "fallback (no source reachable yet)"
 SANE = (500, 5000)              # IQD per USD; anything outside this is a broken answer, not a rate
 
 SOURCES = [
@@ -39,8 +40,9 @@ def fetch_live():
     return None
 
 
-def refresh(conn, row=None) -> dict | None:
-    """Ask the sources now and save the answer. If they are all down, keep the old rate and retry in 5 minutes."""
+def refresh(conn) -> dict | None:
+    """Ask the sources now and save the answer. If they are all down, keep the old rate (or save the fallback when
+    there is none yet, so requests stop waiting for the sources) and retry in 5 minutes."""
     now = int(time.time())
     fresh = fetch_live()
     if fresh:
@@ -49,9 +51,10 @@ def refresh(conn, row=None) -> dict | None:
                         as_of = excluded.as_of, fetched_at = excluded.fetched_at""", (*fresh, now))
         conn.commit()
         return {"rate": fresh[0], "source": fresh[1], "as_of": fresh[2]}
-    if row is not None:
-        conn.execute("UPDATE exchange_rate SET fetched_at = ? WHERE id = 1", (now - REFRESH_SECONDS + RETRY_SECONDS,))
-        conn.commit()
+    conn.execute("""INSERT INTO exchange_rate (id, iqd_per_usd, source, as_of, fetched_at) VALUES (1, ?, ?, '', ?)
+                    ON CONFLICT(id) DO UPDATE SET fetched_at = excluded.fetched_at""",
+                 (FALLBACK_RATE, FALLBACK_SOURCE, now - REFRESH_SECONDS + RETRY_SECONDS))
+    conn.commit()
     return None
 
 
@@ -72,7 +75,7 @@ def _refresh_in_background(db_file: str) -> None:
             try:
                 row = conn.execute("SELECT fetched_at FROM exchange_rate WHERE id = 1").fetchone()
                 if row is None or int(time.time()) - row["fetched_at"] >= REFRESH_SECONDS:  # nobody beat us to it
-                    refresh(conn, row)
+                    refresh(conn)
             finally:
                 conn.close()
         finally:
@@ -88,13 +91,13 @@ def live_rate(conn) -> dict:
     row = conn.execute("SELECT iqd_per_usd, source, as_of, fetched_at FROM exchange_rate WHERE id = 1").fetchone()
     if row is None:
         fresh = refresh(conn)
-        return fresh or {"rate": FALLBACK_RATE, "source": "fallback (no source reachable yet)", "as_of": ""}
+        return fresh or {"rate": FALLBACK_RATE, "source": FALLBACK_SOURCE, "as_of": ""}
     if int(time.time()) - row["fetched_at"] >= REFRESH_SECONDS:
         db_file = conn.execute("PRAGMA database_list").fetchone()[2]
         if db_file:
             _refresh_in_background(db_file)
         else:  # in-memory database: no second connection possible
-            fresh = refresh(conn, row)
+            fresh = refresh(conn)
             if fresh:
                 return fresh
     return {"rate": row["iqd_per_usd"], "source": row["source"], "as_of": row["as_of"]}

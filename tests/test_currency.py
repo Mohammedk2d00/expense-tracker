@@ -147,9 +147,18 @@ def test_live_rate_is_cached_for_an_hour(anon, monkeypatch):
 
 
 def test_fallback_when_no_source_ever_answered(anon, monkeypatch):
-    monkeypatch.setattr(rates, "fetch_live", lambda: None)
+    calls = []
+    monkeypatch.setattr(rates, "fetch_live", lambda: calls.append(1) or None)
     with database.get_conn() as conn:
         assert rates.live_rate(conn)["rate"] == rates.FALLBACK_RATE
+        assert rates.live_rate(conn)["rate"] == rates.FALLBACK_RATE
+        assert len(calls) == 1                                   # the next request doesn't wait for the sources again
+        conn.execute("UPDATE exchange_rate SET fetched_at = ?", (int(time.time()) - rates.REFRESH_SECONDS,))
+        conn.commit()
+        monkeypatch.setattr(rates, "fetch_live", lambda: (1400.0, "src", "2026-11-28"))
+        rates.live_rate(conn)                                    # 5 minutes later: retried in the background
+        rates._refresher.join()
+        assert rates.live_rate(conn)["rate"] == 1400
 
 
 def test_fetch_ignores_broken_answers(monkeypatch):
