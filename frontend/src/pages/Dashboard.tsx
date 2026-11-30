@@ -38,6 +38,7 @@ function MonthView({ month, r, onChange }: { month: string; r?: MonthlyReport; o
 
       {r ? <Stats r={r} /> : <Loading lines={2} />}
 
+      <HeadsUp month={month} />
       <DueSoon onChange={onChange} />
 
       <div className="grid dash">
@@ -148,6 +149,32 @@ function BudgetsSummary({ r }: { r: MonthlyReport }) {
         </div>
       )}
     </>
+  )
+}
+
+// spending alerts for the month shown; hidden when there is nothing to say
+function HeadsUp({ month }: { month: string }) {
+  const result = useLoad(() => api.alerts(month), [month])
+  if (!result.data || result.data.alerts.length === 0) return null
+  const cur = result.data.currency
+  return (
+    <section className="card">
+      <div className="card-head"><h2 className="row"><Icon name="alert" size={18} /> Heads up</h2></div>
+      <div className="stack">
+        {result.data.alerts.map((a) => (
+          <div key={a.category_id} className={`alert ${a.kind}`}>
+            <span className="dot" style={{ background: categoryColor(a.category_id) }} />
+            <span>
+              {a.kind === 'over' && <><strong>{a.name}</strong> is over budget: {money(a.total, cur)} of {money(a.limit!, cur)}.</>}
+              {a.kind === 'pace' && <><strong>{a.name}</strong> is going fast: {money(a.total, cur)} so far, heading for{' '}
+                {money(a.projected!, cur)} by the end of the month (budget {money(a.limit!, cur)}).</>}
+              {a.kind === 'unusual' && <><strong>{a.name}</strong> is higher than usual: {money(a.total, cur)} so far, usually
+                about {money(a.usual!, cur)} a month.</>}
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
   )
 }
 

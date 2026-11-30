@@ -1,5 +1,6 @@
 """Monthly report and the multi-month trend for the dashboard."""
 
+import calendar
 from contextlib import closing
 from datetime import date
 from typing import Annotated
@@ -10,10 +11,12 @@ from fastapi import Query
 import rates
 from app.common import MonthParam, pick, shift_month, sums
 from app.db import get_conn
-from app.models import MonthlyReport, Trend
+from app.models import Alerts, MonthlyReport, Trend
 from app.security import CurrentUser
 
 router = APIRouter()
+
+today = date.today  # tests pin the date here
 
 
 def monthly_report(month, user):
@@ -78,3 +81,49 @@ def api_trend(user: CurrentUser, month: MonthParam = None, months: Annotated[int
 @router.get("/api/reports/monthly", response_model=MonthlyReport)
 def api_monthly_report(user: CurrentUser, month: MonthParam = None):
     return monthly_report(month, user)
+
+
+# ---------- spending alerts (spending categories only; putting money aside is never a warning) ----------
+
+PACE_FROM_DAY = 5      # before this day of the month there is too little to judge a pace
+PACE_MARGIN = 1.10     # "too fast" = on track to end the month more than 10% over budget
+UNUSUAL_FACTOR = 1.5   # "unusual" = at least 1.5x the usual monthly amount ...
+UNUSUAL_MIN = {"USD": 20, "IQD": 30000}  # ... and at least this much more, so small amounts don't raise alarms
+SEVERITY = {"over": 0, "pace": 1, "unusual": 2}
+
+
+@router.get("/api/reports/alerts", response_model=Alerts)
+def api_alerts(user: CurrentUser, month: MonthParam = None):
+    now = today()
+    month = month or now.strftime("%Y-%m")
+    main = user["main_currency"]
+    report = monthly_report(month, user)
+    # usual amount: average of the last 3 months that had spending in the category (at least 2 such months)
+    with closing(get_conn()) as conn:
+        rows = conn.execute(f"""
+            SELECT e.category_id, {sums("e", "e.price_minor")} FROM expenses e JOIN categories c ON c.id = e.category_id
+            WHERE e.user_id = ? AND c.kind = 'spending' AND e.spent_on >= ? AND e.spent_on < ?
+            GROUP BY e.category_id, substr(e.spent_on, 1, 7)""",
+            (user["id"], f"{shift_month(month, -3)}-01", f"{month}-01")).fetchall()
+    history = {}
+    for r in rows:
+        history.setdefault(r["category_id"], []).append(pick(r, main))
+    is_current = month == now.strftime("%Y-%m")
+    elapsed = now.day / calendar.monthrange(now.year, now.month)[1]
+
+    alerts = []
+    for c in report["categories"]:
+        if c["kind"] != "spending" or c["total"] <= 0:
+            continue
+        total, limit = c["total"], c["monthly_limit"]
+        base = {"category_id": c["category_id"], "name": c["name"], "total": total, "limit": limit, "projected": None, "usual": None}
+        past = history.get(c["category_id"], [])
+        usual = sum(past) / len(past) if len(past) >= 2 else None
+        if limit is not None and total > limit:
+            alerts.append({**base, "kind": "over"})
+        elif limit is not None and is_current and now.day >= PACE_FROM_DAY and total / elapsed > limit * PACE_MARGIN:
+            alerts.append({**base, "kind": "pace", "projected": rates.round_money(total / elapsed, main)})
+        elif usual and total >= usual * UNUSUAL_FACTOR and total - usual >= UNUSUAL_MIN[main]:
+            alerts.append({**base, "kind": "unusual", "usual": rates.round_money(usual, main)})
+    alerts.sort(key=lambda a: (SEVERITY[a["kind"]], -a["total"]))
+    return {"currency": main, "alerts": alerts}

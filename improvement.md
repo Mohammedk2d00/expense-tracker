@@ -7,7 +7,7 @@ We build them one at a time, in this order. Mark each one done with its date whe
 |---|-------------|-----------|--------|
 | 1 | Repeating entries and bill reminders | EveryDollar, Monarch | Done 2026-11-30 |
 | 2 | Monthly plan: "give every dinar a job" | EveryDollar, YNAB | Done 2026-11-30 |
-| 3 | Spending alerts | DollarWise | Planned |
+| 3 | Spending alerts | DollarWise | Done 2026-11-30 |
 | 4 | Split one expense across categories | EveryDollar | Planned |
 | 5 | Budget rollover (sinking funds) | EveryDollar | Planned |
 | 6 | Needs / Wants / Savings view (50/30/20) | DollarWise | Planned |
@@ -25,9 +25,11 @@ categories too) = left to assign, all in the main currency at today's rate. Expe
 repeating income items unless the person types their own ("Use repeating income" switches back). Owner's choices:
 the same plan every month (the budgets are the plan), expected income from repeating income, editable.
 
-## 3. Spending alerts
-A warning on the dashboard when a category is spending faster than its budget allows for this point in the month,
-or when a category is well above its usual monthly amount. In the app only, no push messages.
+## 3. Spending alerts (done 2026-11-30)
+A "Heads up" card on the dashboard (hidden when there is nothing to say), spending categories only, one alert per
+category, most serious first: over budget; going fast (from day 5 of the current month, on track to end the month
+more than 10% over budget); higher than usual (at least 1.5x the average of the last 3 months with spending, needs 2
+such months, and at least $20 / 30,000 IQD more). Thresholds are constants at the end of `app/routers/reports.py`.
 
 ## 4. Split one expense across categories
 One receipt from the shop, split into Groceries and Household, so each category gets its part.

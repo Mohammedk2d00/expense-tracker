@@ -189,6 +189,21 @@ class Summary(BaseModel):
     currency: Currency
 
 
+class Alert(BaseModel):
+    category_id: int
+    name: str
+    kind: Literal["over", "pace", "unusual"]  # over budget / on track to end the month over it / well above usual
+    total: float                # spent this month so far
+    limit: float | None         # the budget (over, pace)
+    projected: float | None     # where this pace ends the month (pace)
+    usual: float | None         # average of the earlier months with spending (unusual)
+
+
+class Alerts(BaseModel):
+    currency: Currency
+    alerts: list[Alert]
+
+
 class TrendPoint(BaseModel):
     month: str
     income: float

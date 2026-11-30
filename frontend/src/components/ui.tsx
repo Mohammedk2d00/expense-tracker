@@ -27,6 +27,7 @@ const PATHS = {
   logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
   wallet: 'M3 7a2 2 0 0 1 2-2h13v4M3 7v10a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2zM16 14h.01',
   flag: 'M5 21V4h11l-1.5 4L16 12H5',
+  alert: 'M12 3 2 20h20zM12 10v4M12 17h.01',
   repeat: 'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3',
   piggy: 'M5 11a7 6 0 0 1 12-3h2v3l2 1v3h-2l-2 3v2h-3v-1.5H9V20H6v-2.5A6 6 0 0 1 5 11zM15 10h.01',
 }

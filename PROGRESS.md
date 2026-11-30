@@ -20,7 +20,7 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F8 | Deployment | Done: live on the home server since 2026-11-29 (details in `CLAUDE.local.md`), README, pinned versions |
 
 ## Next step
-Improvements from `improvement.md`, one at a time: next is #3, spending alerts. Everything in the PRD is done. Owner: Nextcloud desktop client on Windows. Note: commit 26be3ec (pushed) mentions the
+Improvements from `improvement.md`, one at a time: next is #4, splitting one expense across categories. Everything in the PRD is done. Owner: Nextcloud desktop client on Windows. Note: commit 26be3ec (pushed) mentions the
 system username path once; scrub with a history rewrite + force push only if the owner wants it.
 
 ## Open questions
@@ -141,3 +141,4 @@ system username path once; scrub with a history rewrite + force push only if the
   background; the Dashboard's cards load in parallel instead of waiting for the monthly report. Measured with 200 ms
   latency + 4x slower CPU: first dashboard 1.9 s -> 1.4 s, returning to a page 0.3-0.4 s -> mostly under 0.2 s.
   Funnel traffic goes through Tailscale's Frankfurt relay (~200 ms per request), which the app can't change.
+  #3 spending alerts shipped (`/api/reports/alerts`, Heads up card on the dashboard). 122 tests.

@@ -882,6 +882,29 @@ dialog.closing::backdrop {
   animation: rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 0.45s both;
 }
 
+/* spending alerts on the dashboard: a coloured edge shows how serious (red over, amber going fast, blue unusual) */
+.alert {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.alert .dot {
+  flex: none;
+}
+.alert.over {
+  border-left-color: var(--danger);
+}
+.alert.pace {
+  border-left-color: var(--warn);
+}
+.alert.unusual {
+  border-left-color: #7dd3fc;
+}
+
 /* monthly plan on the Budgets page: three numbers side by side (stacked on phones) */
 .plan-stats {
   display: grid;

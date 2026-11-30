@@ -81,6 +81,16 @@ export type Plan = {
   assigned: number
   left_to_assign: number // negative = more assigned than expected
 }
+// over budget / on track to end the month over budget / well above the usual monthly amount (main currency)
+export type Alert = {
+  category_id: number
+  name: string
+  kind: 'over' | 'pace' | 'unusual'
+  total: number
+  limit: number | null
+  projected: number | null
+  usual: number | null
+}
 export type Filters = { category?: string; from?: string; to?: string; q?: string; limit?: number }
 export type Summary = { count: number; total: number; currency: Currency }
 export type Trend = { currency: Currency; points: { month: string; income: number; spent: number }[] }
@@ -176,6 +186,8 @@ export const api = {
     request<CurrencySettings>('PUT', '/currency', { main_currency, rate_override }),
 
   trend: (month: string, months = 6) => request<Trend>('GET', `/reports/trend?month=${month}&months=${months}`),
+
+  alerts: (month: string) => request<{ currency: Currency; alerts: Alert[] }>('GET', `/reports/alerts?month=${month}`),
 
   monthlyReport: (month?: string) =>
     request<MonthlyReport>('GET', `/reports/monthly${month ? `?month=${month}` : ''}`),
