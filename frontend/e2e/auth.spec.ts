@@ -21,7 +21,8 @@ test('admin sign-in, sudo mode and sign-out', async ({ page }) => {
   await page.getByLabel('New username').fill('sara')
   await page.getByLabel('Their password').fill('sara passphrase 99')
   await page.getByRole('button', { name: 'Add person' }).click()             // asks for a fresh code first
-  await expect(page.getByText('Member · password only').last()).toBeVisible()
+  const sara = page.locator('.person').filter({ has: page.getByText('sara', { exact: true }) })
+  await expect(sara).toContainText('Member · password only')
 
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()

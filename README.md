@@ -54,7 +54,7 @@ python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\act
 pip install -r requirements.txt
 python manage.py create-user          # first account = admin: choose a password, scan the QR code
 python -m pytest                      # backend tests
-(cd frontend && npx playwright install chromium && npm run test:e2e)   # browser tests (own throwaway server)
+(cd frontend && npm ci && npx playwright install chromium && npm run test:e2e)   # browser tests (own throwaway server)
 
 # two terminals:
 fastapi dev main.py                   # API on http://127.0.0.1:8000 (docs at /docs)
