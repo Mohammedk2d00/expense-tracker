@@ -185,6 +185,15 @@ def test_activity_log(client, owner_secret):
     assert events[0] == "sign_in"
 
 
+def test_strangers_cannot_flush_the_activity_log(client):
+    # failed sign-ins with made-up usernames (user_id NULL) must not push the owner's own events out
+    with database.get_conn() as conn:
+        for _ in range(1005):
+            auth.log_event(conn, "sign_in_failed")
+        assert conn.execute("SELECT COUNT(*) FROM auth_events WHERE user_id IS NULL").fetchone()[0] == 1000
+    assert "sign_in" in [e["event"] for e in client.get("/api/auth/activity").json()]
+
+
 # --- browser-level protections ---
 
 def test_cross_site_changes_blocked(client):

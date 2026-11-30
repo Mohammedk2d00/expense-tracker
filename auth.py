@@ -212,4 +212,7 @@ def record_success(conn, username: str) -> None:
 def log_event(conn, event: str, ip: str = "", user_agent: str = "", user_id: int | None = None) -> None:
     conn.execute("INSERT INTO auth_events (at, event, ip, user_agent, user_id) VALUES (?, ?, ?, ?, ?)",
                  (int(time.time()), event, ip[:64], user_agent[:200], user_id))
-    conn.execute("DELETE FROM auth_events WHERE id NOT IN (SELECT id FROM auth_events ORDER BY id DESC LIMIT 1000)")
+    # keep the last 1000 per person (and 1000 for unknown usernames), so a flood of failed sign-ins with made-up
+    # names can't push anyone's real history out. IS also matches NULL.
+    conn.execute("""DELETE FROM auth_events WHERE user_id IS ? AND id NOT IN
+                    (SELECT id FROM auth_events WHERE user_id IS ? ORDER BY id DESC LIMIT 1000)""", (user_id, user_id))
