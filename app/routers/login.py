@@ -30,20 +30,24 @@ def set_session_cookie(response: Response, token: str):
                         secure=True, httponly=True, samesite="strict")
 
 
-def check_password_and_code(conn, user, username: str, password: str, code: str | None, request: Request, event: str):
-    """Shared by sign-in, password change and turning 2FA off: honours the lockout for this username, checks the
-    password and (for people with 2FA on) the code, counts failures. The error never says which part was wrong."""
-    wait = auth.lock_remaining(conn, username)
+def honour_lockout(conn, username: str):
+    """Counts this attempt (as a failure until it succeeds) or refuses it while the username is locked."""
+    wait = auth.start_attempt(conn, username)
     if wait:
         raise HTTPException(status_code=429, detail=f"Too many failed attempts. Try again in {wait} seconds.",
                             headers={"Retry-After": str(wait)})
+
+
+def check_password_and_code(conn, user, username: str, password: str, code: str | None, request: Request, event: str):
+    """Shared by sign-in, password change and turning 2FA off: honours the lockout for this username, checks the
+    password and (for people with 2FA on) the code, counts failures. The error never says which part was wrong."""
+    honour_lockout(conn, username)
     password_ok = auth.verify_password(password, user["password_hash"] if user else auth.dummy_hash())
     step = None
     if user and password_ok and user["totp_enabled"]:
         step = auth.verify_totp(user["totp_secret"], code, user["totp_last_step"]) if code else None
         password_ok = step is not None
     if not (user and password_ok):
-        auth.record_failure(conn, username)
         auth.log_event(conn, f"{event}_failed", *client_info(request), user_id=user["id"] if user else None)
         conn.commit()
         raise HTTPException(status_code=401, detail="Wrong username, password or code")
@@ -163,13 +167,9 @@ def api_confirm(user: CurrentUser, body: CodeIn, request: Request):
         row = load_user(conn, user["id"])
         if not row["totp_enabled"]:
             raise HTTPException(status_code=400, detail="Two-factor sign-in is off for this account")
-        wait = auth.lock_remaining(conn, row["username"])
-        if wait:
-            raise HTTPException(status_code=429, detail=f"Too many failed attempts. Try again in {wait} seconds.",
-                                headers={"Retry-After": str(wait)})
+        honour_lockout(conn, row["username"])
         step = auth.verify_totp(row["totp_secret"], body.code, row["totp_last_step"])
         if step is None:
-            auth.record_failure(conn, row["username"])
             auth.log_event(conn, "confirm_failed", *client_info(request), user_id=row["id"])
             conn.commit()
             raise HTTPException(status_code=400, detail="That code doesn't match")

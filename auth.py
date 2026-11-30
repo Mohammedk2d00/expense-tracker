@@ -183,19 +183,24 @@ def _lock_key(username: str) -> str:
     return username.strip().lower()[:64]
 
 
-def lock_remaining(conn, username: str) -> int:
-    row = conn.execute("SELECT locked_until FROM login_attempts WHERE username = ?", (_lock_key(username),)).fetchone()
-    return max(0, row["locked_until"] - int(time.time())) if row else 0
-
-
-def record_failure(conn, username: str) -> None:
-    key = _lock_key(username)
-    row = conn.execute("SELECT failures FROM login_attempts WHERE username = ?", (key,)).fetchone()
+def start_attempt(conn, username: str) -> int:
+    """Counts an attempt as failed BEFORE the slow password check, so guesses sent in parallel can't all slip past
+    the lockout; record_success clears it when the attempt turns out right. Returns the seconds still to wait
+    (0 = go ahead). Commits, so call it before any other change on this connection."""
+    key, now = _lock_key(username), int(time.time())
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")  # takes the write lock: no other attempt reads the counter until we commit
+    row = conn.execute("SELECT failures, locked_until FROM login_attempts WHERE username = ?", (key,)).fetchone()
+    if row and row["locked_until"] > now:
+        conn.commit()
+        return row["locked_until"] - now
     failures = (row["failures"] if row else 0) + 1
     wait = min(2 ** (failures - FREE_TRIES), MAX_LOCK) if failures >= FREE_TRIES else 0
     conn.execute("""INSERT INTO login_attempts (username, failures, locked_until) VALUES (?, ?, ?)
                     ON CONFLICT(username) DO UPDATE SET failures = excluded.failures, locked_until = excluded.locked_until""",
-                 (key, failures, int(time.time()) + wait))
+                 (key, failures, now + wait))
+    conn.commit()
+    return 0
 
 
 def record_success(conn, username: str) -> None:

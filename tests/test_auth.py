@@ -106,6 +106,21 @@ def test_lockout_after_repeated_failures(anon, owner_secret):
         assert conn.execute("SELECT COUNT(*) FROM login_attempts").fetchone()[0] == 0  # success resets the counter
 
 
+def test_parallel_guesses_cannot_skip_the_lockout(anon, owner_secret, monkeypatch):
+    # 10 wrong passwords sent at the same moment: only the free tries may reach the (slow) password check
+    import threading
+    real = auth.hashlib.scrypt
+    monkeypatch.setattr(auth.hashlib, "scrypt", lambda *a, **k: (time.sleep(0.2), real(*a, **k))[1])
+    codes = []
+    threads = [threading.Thread(target=lambda: codes.append(login(anon, owner_secret, password="wrong password!!").status_code))
+               for _ in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert codes.count(401) <= auth.FREE_TRIES and codes.count(429) == 10 - codes.count(401)
+
+
 def test_bad_code_format_rejected(anon, owner_secret):
     assert login(anon, owner_secret, code="12ab56").status_code == 422
 
