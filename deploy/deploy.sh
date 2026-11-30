@@ -3,10 +3,13 @@
 # Run as your normal user from the repo (uses sudo for the copy and restart):   bash deploy/deploy.sh
 #   1. runs the tests (skip with SKIP_TESTS=1)      2. builds the frontend for the configured BASE_PATH
 #   3. copies the code to /opt/expense-tracker (previous version kept in /opt/expense-tracker.prev)
-#   4. updates the venv when requirements.txt changed   5. restarts and checks it answers; if not, restores the previous version
+#   4. updates the venv when requirements.txt changed   5. snapshots the database (the new version may migrate it)
+#   6. restarts and checks it answers; if not, restores the previous code AND the database snapshot
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 APP_DIR=/opt/expense-tracker
+DB=/var/lib/expense-tracker/tracker.db
+SNAPSHOT=/var/lib/expense-tracker/backups/pre-deploy.db
 # shellcheck disable=SC1090
 source <(sudo cat /etc/expense-tracker/service.env)   # BIND, PORT, BASE_PATH (written by install.sh)
 cd "$REPO"
@@ -40,6 +43,10 @@ healthy() {  # the API answers "not signed in" (401) when the app is up
   done
   return 1
 }
+if sudo test -f "$DB"; then
+  echo "== database snapshot ($SNAPSHOT)"
+  sudo -u expense-tracker sqlite3 "$DB" ".backup '$SNAPSHOT'"   # consistent copy while the old version runs
+fi
 echo "== restart"
 sudo systemctl restart expense-tracker
 if healthy; then
@@ -49,7 +56,11 @@ else
   sudo journalctl -u expense-tracker -n 20 --no-pager >&2 || true
   if [ -d "$APP_DIR.prev" ]; then
     sudo rsync -a --delete --exclude .venv "$APP_DIR.prev/" "$APP_DIR/"
-    sudo systemctl restart expense-tracker
+    sudo systemctl stop expense-tracker
+    if sudo test -f "$SNAPSHOT"; then  # the new version may have migrated the database; the old code needs the old one
+      sudo -u expense-tracker sqlite3 "$DB" ".restore '$SNAPSHOT'" && echo "database restored from $SNAPSHOT" >&2
+    fi
+    sudo systemctl start expense-tracker
     healthy && echo "rolled back to the previous version" >&2
   fi
   exit 1
