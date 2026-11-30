@@ -21,26 +21,25 @@ def monthly_report(month, user):
         month = date.today().strftime("%Y-%m")
     next_month, prev_month = shift_month(month, 1), shift_month(month, -1)
     main, uid = user["main_currency"], user["id"]
-    conn = get_conn()
-    rate_now = rates.effective_rate(conn, user)
-    # every category with spending this month or a budget; a date range (not LIKE '2026-11%') so the index is used
-    rows = conn.execute(f"""
-        SELECT c.id AS category_id, c.name, c.kind, COALESCE(s.n, 0) AS n, s.usd, s.iqd,
-               b.limit_minor, b.currency AS budget_currency
-        FROM categories c
-        LEFT JOIN (SELECT e.category_id, COUNT(*) AS n, {sums("e", "e.price_minor")} FROM expenses e
-                   WHERE e.user_id = ? AND e.spent_on >= ? AND e.spent_on < ? GROUP BY e.category_id) s
-               ON s.category_id = c.id
-        LEFT JOIN budgets b ON b.category_id = c.id
-        WHERE c.user_id = ? AND (s.n IS NOT NULL OR b.limit_minor IS NOT NULL)""",
-        (uid, f"{month}-01", f"{next_month}-01", uid)).fetchall()
-    prev = conn.execute(f"""SELECT {sums("e", "e.price_minor")} FROM expenses e JOIN categories c ON c.id = e.category_id
-                            WHERE e.user_id = ? AND c.kind = 'spending' AND e.spent_on >= ? AND e.spent_on < ?""",
-                        (uid, f"{prev_month}-01", f"{month}-01")).fetchone()
-    income = conn.execute(f"""SELECT {sums("i", "i.amount_minor")} FROM incomes i
-                              WHERE i.user_id = ? AND i.received_on >= ? AND i.received_on < ?""",
-                          (uid, f"{month}-01", f"{next_month}-01")).fetchone()
-    conn.close()
+    with closing(get_conn()) as conn:
+        rate_now = rates.effective_rate(conn, user)
+        # every category with spending this month or a budget; a date range (not LIKE '2026-11%') so the index is used
+        rows = conn.execute(f"""
+            SELECT c.id AS category_id, c.name, c.kind, COALESCE(s.n, 0) AS n, s.usd, s.iqd,
+                   b.limit_minor, b.currency AS budget_currency
+            FROM categories c
+            LEFT JOIN (SELECT e.category_id, COUNT(*) AS n, {sums("e", "e.price_minor")} FROM expenses e
+                       WHERE e.user_id = ? AND e.spent_on >= ? AND e.spent_on < ? GROUP BY e.category_id) s
+                   ON s.category_id = c.id
+            LEFT JOIN budgets b ON b.category_id = c.id
+            WHERE c.user_id = ? AND (s.n IS NOT NULL OR b.limit_minor IS NOT NULL)""",
+            (uid, f"{month}-01", f"{next_month}-01", uid)).fetchall()
+        prev = conn.execute(f"""SELECT {sums("e", "e.price_minor")} FROM expenses e JOIN categories c ON c.id = e.category_id
+                                WHERE e.user_id = ? AND c.kind = 'spending' AND e.spent_on >= ? AND e.spent_on < ?""",
+                            (uid, f"{prev_month}-01", f"{month}-01")).fetchone()
+        income = conn.execute(f"""SELECT {sums("i", "i.amount_minor")} FROM incomes i
+                                  WHERE i.user_id = ? AND i.received_on >= ? AND i.received_on < ?""",
+                              (uid, f"{month}-01", f"{next_month}-01")).fetchone()
     categories = sorted(({
         "category_id": r["category_id"], "name": r["name"], "kind": r["kind"], "n": r["n"],
         "total": pick(r, main),
