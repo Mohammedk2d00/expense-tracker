@@ -20,7 +20,7 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F8 | Deployment | Done: live on the home server since 2026-11-29 (details in `CLAUDE.local.md`), README, pinned versions |
 
 ## Next step
-Everything planned is done. Owner: Nextcloud desktop client on Windows. Note: commit 26be3ec (pushed) mentions the
+Ship the audit fixes of 2026-11-30 with `bash deploy/deploy.sh` (not deployed yet). Everything planned is done. Owner: Nextcloud desktop client on Windows. Note: commit 26be3ec (pushed) mentions the
 system username path once; scrub with a history rewrite + force push only if the owner wants it.
 
 ## Open questions
@@ -126,3 +126,8 @@ system username path once; scrub with a history rewrite + force push only if the
 - **2026-11-29 (Linux):** extra 5: browser tests in the repo (`frontend/e2e/`, @playwright/test): sign-in + sudo mode +
   sign-out, everyday use, two currencies + goals, paging + one trend request + CSV export; CI job `e2e`.
   All optional extras done.
+- **2026-11-30 (Linux):** whole-repo audit, 7 fixes, one commit each, 98 tests pass: sign-in attempts counted before
+  the password check (parallel guesses skipped the lockout); activity log capped per person, not globally; sign-in
+  flood answers 503 after 2 s instead of tying up server threads; `deploy.sh` snapshots the DB before restart and
+  restores it on rollback; fallback rate saved when no rate source answers on first start; monthly report closes its
+  connection; `requirements.txt` trimmed from 63 to 39 packages (same versions). Not deployed yet.
