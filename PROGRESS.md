@@ -20,7 +20,7 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F8 | Deployment | Done: live on the home server since 2026-11-29 (details in `CLAUDE.local.md`), README, pinned versions |
 
 ## Next step
-Ship the audit fixes of 2026-11-30 with `bash deploy/deploy.sh` (not deployed yet). Everything planned is done. Owner: Nextcloud desktop client on Windows. Note: commit 26be3ec (pushed) mentions the
+Improvements from `improvement.md`, one at a time: next is #2, the monthly plan. Everything in the PRD is done. Owner: Nextcloud desktop client on Windows. Note: commit 26be3ec (pushed) mentions the
 system username path once; scrub with a history rewrite + force push only if the owner wants it.
 
 ## Open questions
@@ -130,4 +130,8 @@ system username path once; scrub with a history rewrite + force push only if the
   the password check (parallel guesses skipped the lockout); activity log capped per person, not globally; sign-in
   flood answers 503 after 2 s instead of tying up server threads; `deploy.sh` snapshots the DB before restart and
   restores it on rollback; fallback rate saved when no rate source answers on first start; monthly report closes its
-  connection; `requirements.txt` trimmed from 63 to 39 packages (same versions). Not deployed yet.
+  connection; `requirements.txt` trimmed from 63 to 39 packages (same versions). Deployed. Phones: one-line forms
+  (new category, budget, own rate) give the text box its own line (it was 30px wide). `improvement.md` started from a
+  look at EveryDollar/DollarWise/YNAB/Monarch; #1 repeating entries shipped (migrations 60-61, Repeating page, Due soon
+  on the dashboard, tap to add, monthly only); top tabs icon-only between 721 and 1100 px. 108 tests. Local Playwright
+  can't start (missing libnss3 on this server); browser checks done through the Playwright MCP browser, CI runs e2e.
