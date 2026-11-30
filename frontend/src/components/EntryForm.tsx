@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { CURRENCIES, type Category, type Currency, type Entry, type EntryInput } from '../api.ts'
+import { CURRENCIES, today, type Category, type Currency, type Entry, type EntryInput } from '../api.ts'
 import { useMe } from '../me.ts'
 import { Segmented } from './ui.tsx'
 
@@ -9,8 +9,6 @@ type Props = {
   submitLabel: string
   onSubmit: (input: EntryInput) => Promise<void>
 }
-
-const today = () => new Date().toISOString().slice(0, 10)
 
 // Add or edit one expense or income (inside a Modal).
 export default function EntryForm({ categories, initial, submitLabel, onSubmit }: Props) {

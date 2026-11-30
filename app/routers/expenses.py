@@ -94,17 +94,23 @@ def api_get_expense(user: CurrentUser, expense_id: int):
         return get_expense_or_404(conn, user["id"], expense_id)
 
 
+def insert_expense(conn, user, title, price_minor, category_id, spent_on: date, currency):
+    """Saves one expense with today's rate (no commit). The category must already be checked as the person's own."""
+    return conn.execute("""INSERT INTO expenses (title, price_minor, category_id, spent_on, user_id, currency, iqd_per_usd)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        (title, price_minor, category_id, spent_on.isoformat(), user["id"], currency,
+                         rates.effective_rate(conn, user))).lastrowid
+
+
 @router.post("/api/expenses", response_model=ExpenseOut, status_code=201)
 def api_create_expense(user: CurrentUser, expense: ExpenseIn):
     with closing(get_conn()) as conn:
         own_category_or_404(conn, user["id"], expense.category_id)
         currency = expense.currency or user["main_currency"]
-        cursor = conn.execute("""INSERT INTO expenses (title, price_minor, category_id, spent_on, user_id, currency, iqd_per_usd)
-                                 VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                              (expense.title, minor_or_422(expense.price, currency), expense.category_id,
-                               expense.spent_on.isoformat(), user["id"], currency, rates.effective_rate(conn, user)))
+        expense_id = insert_expense(conn, user, expense.title, minor_or_422(expense.price, currency), expense.category_id,
+                                    expense.spent_on, currency)
         conn.commit()
-        return get_expense_or_404(conn, user["id"], cursor.lastrowid)
+        return get_expense_or_404(conn, user["id"], expense_id)
 
 
 @router.put("/api/expenses/{expense_id}", response_model=ExpenseOut)

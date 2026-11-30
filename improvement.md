@@ -1,0 +1,47 @@
+# Improvements
+
+Ideas taken from other expense trackers (EveryDollar, DollarWise, YNAB, Monarch), chosen by the owner on 2026-11-30.
+We build them one at a time, in this order. Mark each one done with its date when it ships.
+
+| # | Improvement | Idea from | Status |
+|---|-------------|-----------|--------|
+| 1 | Repeating entries and bill reminders | EveryDollar, Monarch | Done 2026-11-30 |
+| 2 | Monthly plan: "give every dinar a job" | EveryDollar, YNAB | Planned |
+| 3 | Spending alerts | DollarWise | Planned |
+| 4 | Split one expense across categories | EveryDollar | Planned |
+| 5 | Budget rollover (sinking funds) | EveryDollar | Planned |
+| 6 | Needs / Wants / Savings view (50/30/20) | DollarWise | Planned |
+| 7 | Install on the phone and quick add | Most mobile apps | Planned |
+
+## 1. Repeating entries and bill reminders (done 2026-11-30)
+Rent, salary, internet, subscriptions: set them up once on the Repeating page (monthly, on a chosen day; day 31 =
+the last day of shorter months). Anything due within a week, or overdue, shows under "Due soon" on the dashboard
+and the Repeating page. Nothing is added by itself: "Add" opens the usual amount and the due date (change them if
+this month differs), "Skip" moves on to next month. Owner's choices: tap to add, monthly only, its own page.
+
+## 2. Monthly plan: "give every dinar a job"
+Type in the income you expect this month, spread it over your categories, and see how much is still "left to
+assign". Builds on the budgets we already have.
+
+## 3. Spending alerts
+A warning on the dashboard when a category is spending faster than its budget allows for this point in the month,
+or when a category is well above its usual monthly amount. In the app only, no push messages.
+
+## 4. Split one expense across categories
+One receipt from the shop, split into Groceries and Household, so each category gets its part.
+
+## 5. Budget rollover (sinking funds)
+Money left over in a category's budget carries over to next month. Useful for things you pay a few times a year
+(car service, school fees).
+
+## 6. Needs / Wants / Savings view (50/30/20)
+Each category belongs to a group: needs, wants or savings. The dashboard shows how this month's money splits between
+them, next to the 50/30/20 guideline.
+
+## 7. Install on the phone and quick add
+Add the site to the phone's home screen so it opens like an app, with a quick "add expense" button. Working offline
+would come later, if at all.
+
+## Not doing
+Shared household budgets, accounts and net worth, receipt photos, bank CSV import (owner's decision, 2026-11-30).
+Bank syncing: not available for Iraqi banks.

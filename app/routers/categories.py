@@ -33,14 +33,14 @@ def api_create_category(user: CurrentUser, category: CategoryIn):
         return {"id": cursor.lastrowid, "name": category.name.strip(), "kind": category.kind}
 
 
-# the foreign key refuses the delete while expenses still use the category
+# the foreign key refuses the delete while expenses or repeating items still use the category
 @router.delete("/api/categories/{category_id}", status_code=204)
 def api_delete_category(user: CurrentUser, category_id: int):
     with closing(get_conn()) as conn:
         try:
             cursor = conn.execute("DELETE FROM categories WHERE id = ? AND user_id = ?", (category_id, user["id"]))
         except sqlite3.IntegrityError:
-            raise HTTPException(status_code=409, detail="This category still has expenses; delete or move them first")
+            raise HTTPException(status_code=409, detail="This category still has expenses or repeating items; delete or move them first")
         conn.commit()
     if cursor.rowcount == 0:
         raise HTTPException(status_code=404, detail="Category not found")

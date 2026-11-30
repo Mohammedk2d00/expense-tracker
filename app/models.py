@@ -1,5 +1,6 @@
 """The shapes of request and response bodies (Pydantic checks every request against these)."""
 
+import datetime
 from datetime import date
 from decimal import Decimal
 from typing import Annotated
@@ -10,6 +11,7 @@ from pydantic import Field
 
 import auth
 import rates
+from app.common import MONTH
 
 
 # The rules for one expense, written once and used by the create and update API routes.
@@ -121,6 +123,43 @@ class GoalOut(BaseModel):
     category: str
     saved: float  # everything in the savings category, converted to the goal's currency
     created_at: int
+
+
+EntryKind = Literal["expense", "income"]
+
+
+class RecurringIn(BaseModel):
+    kind: EntryKind
+    title: str = Field(max_length=100, pattern=r"\S")
+    amount: Decimal = Field(gt=0, lt=10**12, allow_inf_nan=False)
+    currency: Currency | None = None       # left out: the person's main currency
+    category_id: int | None = None         # needed for expenses, ignored for income
+    day: int = Field(ge=1, le=31)          # day of the month it is due; 31 = the last day of shorter months
+    next_month: str = Field(pattern=MONTH) # the first month still to add (YYYY-MM)
+
+
+class RecurringOut(BaseModel):
+    id: int
+    kind: EntryKind
+    title: str
+    amount: float
+    currency: Currency
+    category_id: int | None
+    category: str | None
+    day: int
+    next_month: str
+    next_due: date  # the date the next entry is due
+
+
+# add the entry for "month" (the one shown as due); amount and date may differ from the usual ones
+class RecurringAddIn(BaseModel):
+    month: str = Field(pattern=MONTH)
+    amount: Decimal | None = Field(default=None, gt=0, lt=10**12, allow_inf_nan=False)
+    date: datetime.date | None = None  # "datetime." because the field's own name hides the type
+
+
+class RecurringSkipIn(BaseModel):
+    month: str = Field(pattern=MONTH)
 
 
 class CurrencySettingsIn(BaseModel):

@@ -272,6 +272,10 @@ select {
 .btn-primary:hover {
   background: #d4ff4a;
 }
+.btn-sm {
+  padding: 6px 14px;
+  font-size: 0.85rem;
+}
 .btn:disabled {
   opacity: 0.6;
   cursor: wait;
@@ -867,6 +871,18 @@ dialog.closing::backdrop {
 .intro-sub {
   color: var(--muted);
   animation: rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 0.45s both;
+}
+
+/* ---------- tablets and small laptops: the top tabs show icons only (names as tooltips), so all of them fit ---------- */
+@media (min-width: 721px) and (max-width: 1100px) {
+  .topbar .tabs .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /* ---------- phones ---------- */

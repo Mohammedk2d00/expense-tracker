@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import { Bar, Doughnut } from 'react-chartjs-2'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   api, categoryColor, fromExpense, rateLabel, fromIncome, money, monthLabel, monthRange, shiftMonth, type Currency, type MonthlyReport,
 } from '../api.ts'
 import { barAnimation, donutAnimation } from '../charts.ts'
+import DueList, { dueSoon } from '../components/DueList.tsx'
 import TransactionList from '../components/TransactionList.tsx'
 import { Icon, Loading, Money, MonthSwitch, Progress } from '../components/ui.tsx'
 import { useLoad } from '../useLoad.ts'
@@ -13,13 +15,14 @@ const pct = (n: number) => `${Math.abs(n).toFixed(0)}%`
 export default function Dashboard() {
   const month = useSearchParams()[0].get('month') ?? undefined // no month: the server picks this month
   const report = useLoad(() => api.monthlyReport(month), [month])
+  const [added, setAdded] = useState(0) // bumped when a due item is added, so every card below reloads
 
   if (report.error) return <p role="alert" className="error">{report.error}</p>
   if (!report.data) return <Loading />
-  return <MonthView r={report.data} />
+  return <MonthView key={added} r={report.data} onChange={() => { report.reload(); setAdded((n) => n + 1) }} />
 }
 
-function MonthView({ r }: { r: MonthlyReport }) {
+function MonthView({ r, onChange }: { r: MonthlyReport; onChange: () => void }) {
   const cur = r.currency
   const change = r.prev_total > 0 ? ((r.total - r.prev_total) / r.prev_total) * 100 : null
   const leftShare = r.income > 0 ? (r.left / r.income) * 100 : null
@@ -65,6 +68,8 @@ function MonthView({ r }: { r: MonthlyReport }) {
           <div className="stat-value"><Money value={r.put_aside} currency={cur} /></div>
         </div>
       </div>
+
+      <DueSoon onChange={onChange} />
 
       <div className="grid dash">
         <section className="card span-5">
@@ -126,6 +131,23 @@ function MonthView({ r }: { r: MonthlyReport }) {
         </section>
       </div>
     </div>
+  )
+}
+
+// repeating items due within a week (or overdue); hidden when nothing is due. Adding one refreshes the month's numbers.
+function DueSoon({ onChange }: { onChange: () => void }) {
+  const items = useLoad(api.listRecurring)
+  const due = dueSoon(items.data ?? [])
+  if (items.error) return <p role="alert" className="error">{items.error}</p>
+  if (due.length === 0) return null
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Due soon</h2>
+        <Link to="/repeating" className="muted small">Manage</Link>
+      </div>
+      <DueList items={due} onChange={() => { items.reload(); onChange() }} />
+    </section>
   )
 }
 

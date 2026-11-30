@@ -24,8 +24,8 @@ Changed 2026-11-28: **finishing fast is the goal; learning is no longer a goal.*
 - `main.py`: only builds the app (middleware, routers, migrations, frontend). The backend lives in `app/`:
   `db.py` (DB_PATH, get_conn, MIGRATIONS, run_migrations), `config.py`, `security.py` (require_auth, CurrentUser,
   AdminUser, headers, compression), `models.py` (Pydantic), `common.py` (money in minor units, months, ownership checks),
-  `web.py` (serves frontend/dist), `routers/` (expenses, incomes, categories, budgets, goals, reports, currency, login,
-  users). Tests import `from app import db as database` (a local `db` variable is common in tests).
+  `web.py` (serves frontend/dist), `routers/` (expenses, incomes, categories, budgets, goals, recurring, reports, currency,
+  login, users). Tests import `from app import db as database` (a local `db` variable is common in tests).
 - `auth.py`: password hashing (scrypt), TOTP 2FA, sessions, lockout, audit log. `manage.py`: account CLI.
 - `rates.py`: live USD->IQD rate (Frankfurter/CBI, fallback open.er-api.com; cached 1 h in `exchange_rate`), `convert`.
   Currencies: every expense/income has `currency` (USD|IQD) and `iqd_per_usd` = the rate on the day it was saved
@@ -34,11 +34,11 @@ Changed 2026-11-28: **finishing fast is the goal; learning is no longer a goal.*
   Tests stub `rates.fetch_live` (conftest) so they never call the internet. At the end it serves
   the built React app from `frontend/dist`, with unknown non-`/api` paths falling back to `index.html`.
 - `frontend/src/`: `api.ts` (every API call, types, formatting, category colours), `useLoad.ts` (data-loading hook),
-  `charts.ts`, `components/` (`ui.tsx` icons/Money/Modal/Progress, `EntryForm.tsx`, `TransactionList.tsx`),
-  `pages/` (Dashboard, Ledger = Expenses and Income, Budgets, Goals, Categories, Settings, Login); `me.ts` = signed-in person context.
+  `charts.ts`, `components/` (`ui.tsx` icons/Money/Modal/Progress, `EntryForm.tsx`, `TransactionList.tsx`, `DueList.tsx`),
+  `pages/` (Dashboard, Ledger = Expenses and Income, Budgets, Goals, Repeating, Categories, Settings, Login); `me.ts` = signed-in person context.
 - The Jinja2 pages (`templets/`) were removed on 2026-11-28 when React replaced them.
 - `frontend/e2e/`: Playwright browser tests (`npm run test:e2e`); `e2e/server.py` starts the app on a throwaway DB
-  with test accounts (owner = admin + 2FA, alice/bob/carol password-only, carol has 120 expenses) and a fixed rate.
+  with test accounts (owner = admin + 2FA, alice/bob/carol/dave password-only, carol has 120 expenses) and a fixed rate.
 - `tests/`: pytest suite against the API; `conftest.py` gives each test a fresh temporary database and an admin
   ("client" = signed in, "anon" = not signed in).
 - `cheatsheet.md`: the owner's syntax reference. Keep the owner's "My notes" section untouched.

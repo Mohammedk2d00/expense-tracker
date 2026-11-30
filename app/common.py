@@ -12,7 +12,8 @@ from fastapi import Query
 import rates
 
 
-MonthParam = Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")]
+MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"  # YYYY-MM
+MonthParam = Annotated[str | None, Query(pattern=MONTH)]
 
 
 def shift_month(month, n):

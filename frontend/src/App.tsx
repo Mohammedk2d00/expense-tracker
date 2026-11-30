@@ -9,6 +9,7 @@ import Dashboard from './pages/Dashboard.tsx'
 import Goals from './pages/Goals.tsx'
 import Ledger from './pages/Ledger.tsx'
 import Login from './pages/Login.tsx'
+import Repeating from './pages/Repeating.tsx'
 import Settings from './pages/Settings.tsx'
 
 const NAV: [string, string, IconName][] = [
@@ -17,6 +18,7 @@ const NAV: [string, string, IconName][] = [
   ['/income', 'Income', 'income'],
   ['/budgets', 'Budgets', 'target'],
   ['/goals', 'Goals', 'flag'],
+  ['/repeating', 'Repeating', 'repeat'],
   ['/categories', 'Categories', 'tag'],
 ]
 
@@ -52,9 +54,9 @@ function Shell({ me, onChange, onSignedOut }: { me: Me; onChange: (me: Me) => vo
   const indicator = useSlidingIndicator(location.pathname)
 
   const links = NAV.map(([to, label, icon]) => (
-    <NavLink key={to} to={to} end={to === '/'}>
+    <NavLink key={to} to={to} end={to === '/'} title={label}>
       <Icon name={icon} />
-      {label}
+      <span className="nav-label">{label}</span>
     </NavLink>
   ))
   return (
@@ -82,6 +84,7 @@ function Shell({ me, onChange, onSignedOut }: { me: Me; onChange: (me: Me) => vo
           <Route path="/income" element={<Ledger kind="income" />} />
           <Route path="/budgets" element={<Budgets />} />
           <Route path="/goals" element={<Goals />} />
+          <Route path="/repeating" element={<Repeating />} />
           <Route path="/categories" element={<Categories />} />
           <Route path="/settings" element={<Settings me={me} onChange={onChange} onSignedOut={onSignedOut} />} />
           <Route path="/reports" element={<Navigate to="/" replace />} />

@@ -4,7 +4,7 @@ import sqlite3
 
 from app.config import DOCS
 from app.db import run_migrations
-from app.routers import budgets, categories, currency, expenses, goals, incomes, login, reports, users
+from app.routers import budgets, categories, currency, expenses, goals, incomes, login, recurring, reports, users
 import auth
 from app.security import CompressPagesOnly, hashing_busy, integrity_error, require_auth, security_middleware
 from app.web import mount_frontend
@@ -18,7 +18,7 @@ app.exception_handler(auth.Busy)(hashing_busy)
 app.add_middleware(CompressPagesOnly)
 
 # every part of the API; the order inside each router matters (e.g. /api/expenses/summary before /{expense_id})
-for area in (expenses, reports, categories, budgets, incomes, goals, currency, login, users):
+for area in (expenses, reports, categories, budgets, incomes, goals, recurring, currency, login, users):
     app.include_router(area.router)
 
 run_migrations()

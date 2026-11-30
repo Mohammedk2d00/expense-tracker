@@ -167,6 +167,22 @@ MIGRATIONS = [
     "CREATE INDEX idx_auth_events_user ON auth_events(user_id, id)",
     # 59: "sudo mode": until this time the session may do admin actions without a new authenticator code
     "ALTER TABLE sessions ADD COLUMN confirmed_until INTEGER NOT NULL DEFAULT 0",
+    # 60-61: repeating entries (rent, salary). next_month = the first month not yet added or skipped; the entry for it
+    # is due on that month's "day" (31 = the last day of shorter months). A category in use can't be deleted.
+    """
+    CREATE TABLE recurring(
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('expense', 'income')),
+    title TEXT NOT NULL,
+    amount_minor INTEGER NOT NULL,
+    currency TEXT NOT NULL CHECK (currency IN ('USD', 'IQD')),
+    category_id INTEGER REFERENCES categories(id),
+    day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 31),
+    next_month TEXT NOT NULL,
+    created_at INTEGER NOT NULL)
+    """,
+    "CREATE INDEX idx_recurring_user ON recurring(user_id, next_month)",
 ]
 
 # in a function so tests can run the migrations again on a fresh test database.

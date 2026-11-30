@@ -86,16 +86,21 @@ def api_get_income(user: CurrentUser, income_id: int):
         return get_income_or_404(conn, user["id"], income_id)
 
 
+def insert_income(conn, user, title, amount_minor, received_on: date, currency):
+    """Saves one income with today's rate (no commit)."""
+    return conn.execute("""INSERT INTO incomes (title, amount_minor, received_on, user_id, currency, iqd_per_usd)
+                           VALUES (?, ?, ?, ?, ?, ?)""",
+                        (title, amount_minor, received_on.isoformat(), user["id"], currency,
+                         rates.effective_rate(conn, user))).lastrowid
+
+
 @router.post("/api/incomes", response_model=IncomeOut, status_code=201)
 def api_create_income(user: CurrentUser, income: IncomeIn):
     with closing(get_conn()) as conn:
         currency = income.currency or user["main_currency"]
-        cursor = conn.execute("""INSERT INTO incomes (title, amount_minor, received_on, user_id, currency, iqd_per_usd)
-                                 VALUES (?, ?, ?, ?, ?, ?)""",
-                              (income.title, minor_or_422(income.amount, currency), income.received_on.isoformat(),
-                               user["id"], currency, rates.effective_rate(conn, user)))
+        income_id = insert_income(conn, user, income.title, minor_or_422(income.amount, currency), income.received_on, currency)
         conn.commit()
-        return get_income_or_404(conn, user["id"], cursor.lastrowid)
+        return get_income_or_404(conn, user["id"], income_id)
 
 
 @router.put("/api/incomes/{income_id}", response_model=IncomeOut)

@@ -58,6 +58,20 @@ export type CurrencySettings = {
   live: { rate: number; source: string; as_of: string }
   iqd_per_usd: number
 }
+// a repeating entry (rent, salary): next_month = the first month not yet added or skipped, due on next_due
+export type Recurring = {
+  id: number
+  kind: 'expense' | 'income'
+  title: string
+  amount: number
+  currency: Currency
+  category_id: number | null
+  category: string | null
+  day: number // 31 = the last day of shorter months
+  next_month: string // YYYY-MM
+  next_due: string // YYYY-MM-DD
+}
+export type RecurringInput = Omit<Recurring, 'id' | 'category' | 'next_due'>
 export type Filters = { category?: string; from?: string; to?: string; q?: string; limit?: number }
 export type Summary = { count: number; total: number; currency: Currency }
 export type Trend = { currency: Currency; points: { month: string; income: number; spent: number }[] }
@@ -133,6 +147,15 @@ export const api = {
   createGoal: (input: GoalInput) => request<Goal>('POST', '/goals', input),
   updateGoal: (id: number, input: GoalInput) => request<Goal>('PUT', `/goals/${id}`, input),
   deleteGoal: (id: number) => request<void>('DELETE', `/goals/${id}`),
+
+  listRecurring: () => request<Recurring[]>('GET', '/recurring'),
+  createRecurring: (input: RecurringInput) => request<Recurring>('POST', '/recurring', input),
+  updateRecurring: (id: number, input: RecurringInput) => request<Recurring>('PUT', `/recurring/${id}`, input),
+  deleteRecurring: (id: number) => request<void>('DELETE', `/recurring/${id}`),
+  // adds the entry for the month shown as due (amount and date may differ from the usual ones)
+  addRecurring: (r: Recurring, amount: number, date: string) =>
+    request<Recurring>('POST', `/recurring/${r.id}/add`, { month: r.next_month, amount, date }),
+  skipRecurring: (r: Recurring) => request<Recurring>('POST', `/recurring/${r.id}/skip`, { month: r.next_month }),
 
   getCurrency: () => request<CurrencySettings>('GET', '/currency'),
   setCurrency: (main_currency: Currency, rate_override: number | null) =>
@@ -246,6 +269,12 @@ export const rateLabel = (rate: number) => rate.toLocaleString('en-US', { maximu
 // same maths as the server's rates.convert
 export const convert = (amount: number, from: Currency, to: Currency, iqdPerUsd: number) =>
   from === to ? amount : to === 'USD' ? amount / iqdPerUsd : amount * iqdPerUsd
+
+// today as YYYY-MM-DD on this device's calendar (toISOString would give the UTC date: yesterday before 3 am in Iraq)
+export const today = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 // "2026-11" -> "November 2026"
 export const monthLabel = (month: string, style: 'long' | 'short' = 'long') =>
