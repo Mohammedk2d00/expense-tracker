@@ -940,6 +940,19 @@ dialog.closing::backdrop {
   .form-row {
     grid-template-columns: 1fr;
   }
+  /* one-line forms (new category, budget limit, own rate): the text box gets its own full-width line, otherwise the
+     buttons next to it squeeze it to a sliver */
+  form.row {
+    flex-wrap: wrap;
+  }
+  form.row > .input {
+    flex: 1 1 100%;
+  }
+  /* below 16px, iPhones zoom the page in when a box is tapped and the box can end up off screen */
+  input,
+  select {
+    font-size: 16px;
+  }
 }
 @media (max-width: 720px) {
   .toasts {

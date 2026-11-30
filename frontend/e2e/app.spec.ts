@@ -78,3 +78,12 @@ test('everyday use', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   noErrors()
 })
+
+// On a phone the one-line forms used to squeeze their text box to a sliver (the new-category box was 30px wide)
+test('text boxes stay usable on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 })
+  await signIn(page, 'alice')
+  await page.goto('/categories')
+  const box = await page.getByLabel('New category').boundingBox()
+  expect(box!.width).toBeGreaterThan(250)
+})
