@@ -23,11 +23,21 @@ MIN_PASSWORD, MAX_PASSWORD = 12, 256
 # Each hash needs ~128 MB. At most 2 run at once, so a flood of sign-in attempts queues up instead of
 # exhausting the server's memory (the service is also capped with MemoryMax in systemd).
 HASH_SLOTS = threading.BoundedSemaphore(2)
+# A waiting hash holds one of the server's ~40 threads, so a flood would stall every page. Give up after this long.
+HASH_WAIT = 2
+
+
+class Busy(Exception):
+    """Both hashing slots stayed taken for HASH_WAIT seconds (the web app answers 503 "try again")."""
 
 
 def _scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
-    with HASH_SLOTS:
+    if not HASH_SLOTS.acquire(timeout=HASH_WAIT):
+        raise Busy()
+    try:
         return hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, maxmem=256 * 1024 * 1024, dklen=32)
+    finally:
+        HASH_SLOTS.release()
 
 
 def _b64(data: bytes) -> str:

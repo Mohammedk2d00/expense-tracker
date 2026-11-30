@@ -91,6 +91,11 @@ def integrity_error(request: Request, exc: sqlite3.IntegrityError):
     return JSONResponse({"detail": f"Not saved: {exc}"}, status_code=409)
 
 
+def hashing_busy(request: Request, exc: auth.Busy):
+    return JSONResponse({"detail": "The server is busy. Try again in a few seconds."}, status_code=503,
+                        headers={"Retry-After": "5"})
+
+
 class CompressPagesOnly:
     """gzip for the page and its files, never for /api: API answers can hold secrets (e.g. the 2FA set-up key),
     and compressing secrets next to attacker-chosen text can leak them through the size (the BREACH attack)."""

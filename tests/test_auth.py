@@ -238,6 +238,19 @@ def test_password_hashing_is_capped_at_two_at_a_time(monkeypatch):
     assert peak <= 2
 
 
+def test_sign_in_flood_answers_busy_instead_of_queueing(anon, owner_secret, monkeypatch):
+    # both hashing slots taken (a flood in progress): a sign-in gives up quickly instead of holding a server thread
+    monkeypatch.setattr(auth, "HASH_WAIT", 0.1)
+    for _ in range(2):
+        auth.HASH_SLOTS.acquire()
+    try:
+        r = login(anon, owner_secret)
+    finally:
+        for _ in range(2):
+            auth.HASH_SLOTS.release()
+    assert r.status_code == 503 and r.headers["retry-after"]
+
+
 def test_oversized_requests_refused(client):
     big = '{"name": "' + "x" * (config.MAX_BODY + 10) + '"}'
     r = client.post("/api/categories", content=big, headers={"Content-Type": "application/json"})

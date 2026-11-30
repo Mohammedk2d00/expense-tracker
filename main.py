@@ -5,7 +5,8 @@ import sqlite3
 from app.config import DOCS
 from app.db import run_migrations
 from app.routers import budgets, categories, currency, expenses, goals, incomes, login, reports, users
-from app.security import CompressPagesOnly, integrity_error, require_auth, security_middleware
+import auth
+from app.security import CompressPagesOnly, hashing_busy, integrity_error, require_auth, security_middleware
 from app.web import mount_frontend
 
 # create the web app. everytime fast api runs, it search for this variable, and it can create also other routes using it.
@@ -13,6 +14,7 @@ app = FastAPI(dependencies=[Depends(require_auth)],
               docs_url="/docs" if DOCS else None, redoc_url=None, openapi_url="/openapi.json" if DOCS else None)
 app.middleware("http")(security_middleware)
 app.exception_handler(sqlite3.IntegrityError)(integrity_error)
+app.exception_handler(auth.Busy)(hashing_busy)
 app.add_middleware(CompressPagesOnly)
 
 # every part of the API; the order inside each router matters (e.g. /api/expenses/summary before /{expense_id})
