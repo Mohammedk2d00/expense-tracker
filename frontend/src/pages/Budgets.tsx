@@ -1,5 +1,8 @@
 import { useState, type FormEvent } from 'react'
-import { api, categoryColor, CURRENCIES, money, monthLabel, type Budget, type CategoryKind, type CategoryTotal, type Currency } from '../api.ts'
+import { Link } from 'react-router-dom'
+import {
+  api, categoryColor, CURRENCIES, money, monthLabel, type Budget, type CategoryKind, type CategoryTotal, type Currency, type Plan,
+} from '../api.ts'
 import { Loading, Money, Progress, Segmented, useToast } from '../components/ui.tsx'
 import { useLoad } from '../useLoad.ts'
 
@@ -7,11 +10,12 @@ export default function Budgets() {
   const budgets = useLoad(api.listBudgets)
   const report = useLoad(() => api.monthlyReport()) // this month's spending per category
   const categories = useLoad(api.listCategories)
+  const plan = useLoad(api.getPlan)
   const kindOf = new Map(categories.data?.map((c) => [c.id, c.kind]))
 
-  const error = budgets.error ?? report.error
+  const error = budgets.error ?? report.error ?? plan.error
   if (error) return <p role="alert" className="error">{error}</p>
-  if (!budgets.data || !report.data) return <Loading />
+  if (!budgets.data || !report.data || !plan.data) return <Loading />
   const spentBy = new Map(report.data.categories.map((c) => [c.category_id, c]))
 
   return (
@@ -22,14 +26,90 @@ export default function Budgets() {
           <h1>Budgets</h1>
         </div>
       </div>
+      <PlanCard plan={plan.data} onSaved={plan.reload} />
       {budgets.data.length === 0 && <p className="card">No categories yet. Add one on the Categories page.</p>}
       <div className="grid cards">
         {budgets.data.map((b) => (
           <BudgetCard key={b.category_id} budget={{ ...b, kind: kindOf.get(b.category_id) }} spent={spentBy.get(b.category_id)}
-                      main={report.data!.currency} onSaved={report.reload} />
+                      main={report.data!.currency} onSaved={() => { report.reload(); plan.reload() }} />
         ))}
       </div>
     </div>
+  )
+}
+
+// The monthly plan ("give every dinar a job"): the income you expect, minus everything given to budgets, = left to
+// assign. Expected income is the total of the repeating income items unless you type your own.
+function PlanCard({ plan: p, onSaved }: { plan: Plan; onSaved: () => void }) {
+  const cur = p.currency
+  const [editing, setEditing] = useState(false)
+  const [amount, setAmount] = useState('')
+  const [currency, setCurrency] = useState<Currency>(cur)
+  const [error, setError] = useState<string>()
+  const toast = useToast()
+
+  async function save(value: number | null) {
+    setError(undefined)
+    try {
+      await api.setExpectedIncome(value, currency)
+      toast(value === null ? 'Using your repeating income' : 'Expected income saved')
+      setEditing(false)
+      onSaved()
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+
+  return (
+    <section className="card stack">
+      <div className="spread">
+        <h2>Monthly plan</h2>
+        {p.expected_income > 0 && p.left_to_assign === 0 && <span className="chip good">Everything has a job</span>}
+        {p.left_to_assign < 0 && <span className="chip bad">Over-assigned</span>}
+      </div>
+      <div className="plan-stats">
+        <div>
+          <span className="stat-label muted">Expected income</span>
+          <div className="stat-value"><Money value={p.expected_income} currency={cur} /></div>
+        </div>
+        <div>
+          <span className="stat-label muted">Assigned to budgets</span>
+          <div className="stat-value"><Money value={p.assigned} currency={cur} /></div>
+        </div>
+        <div>
+          <span className="stat-label muted">Left to assign</span>
+          <div className={`stat-value ${p.left_to_assign < 0 ? 'negative' : 'positive'}`}><Money value={p.left_to_assign} currency={cur} /></div>
+        </div>
+      </div>
+      {p.expected_income > 0 && <Progress spent={p.assigned} limit={p.expected_income} />}
+      {editing ? (
+        <form className="row" onSubmit={(e: FormEvent) => { e.preventDefault(); save(Number(amount)) }}>
+          <input className="input" type="number" step={currency === 'IQD' ? 1 : 0.01} min={0} required autoFocus
+                 placeholder="Income you expect each month" aria-label="Expected monthly income" value={amount}
+                 onChange={(e) => setAmount(e.target.value)} />
+          <Segmented label="Currency of the expected income" value={currency} options={CURRENCIES} onChange={setCurrency} />
+          <button className="btn btn-primary">Save</button>
+          <button type="button" className="btn" onClick={() => setEditing(false)}>Cancel</button>
+        </form>
+      ) : (
+        <div className="spread small">
+          <span className="muted">
+            {p.expected_source === 'typed'
+              ? `Typed in by you · repeating income: ${money(p.repeating_income, cur)}`
+              : p.repeating_income > 0
+                ? <>From your <Link to="/repeating">repeating income</Link></>
+                : <>Add your salary on the <Link to="/repeating">Repeating</Link> page, or type what you expect.</>}
+          </span>
+          <span className="row">
+            {p.expected_source === 'typed' && <button className="btn btn-sm" onClick={() => save(null)}>Use repeating income</button>}
+            <button className="btn btn-sm" onClick={() => { setAmount(String(p.expected_income || '')); setCurrency(cur); setEditing(true) }}>
+              Change
+            </button>
+          </span>
+        </div>
+      )}
+      {error && <p role="alert" className="error small">{error}</p>}
+    </section>
   )
 }
 

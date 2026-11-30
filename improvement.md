@@ -6,7 +6,7 @@ We build them one at a time, in this order. Mark each one done with its date whe
 | # | Improvement | Idea from | Status |
 |---|-------------|-----------|--------|
 | 1 | Repeating entries and bill reminders | EveryDollar, Monarch | Done 2026-11-30 |
-| 2 | Monthly plan: "give every dinar a job" | EveryDollar, YNAB | Planned |
+| 2 | Monthly plan: "give every dinar a job" | EveryDollar, YNAB | Done 2026-11-30 |
 | 3 | Spending alerts | DollarWise | Planned |
 | 4 | Split one expense across categories | EveryDollar | Planned |
 | 5 | Budget rollover (sinking funds) | EveryDollar | Planned |
@@ -19,9 +19,11 @@ the last day of shorter months). Anything due within a week, or overdue, shows u
 and the Repeating page. Nothing is added by itself: "Add" opens the usual amount and the due date (change them if
 this month differs), "Skip" moves on to next month. Owner's choices: tap to add, monthly only, its own page.
 
-## 2. Monthly plan: "give every dinar a job"
-Type in the income you expect this month, spread it over your categories, and see how much is still "left to
-assign". Builds on the budgets we already have.
+## 2. Monthly plan: "give every dinar a job" (done 2026-11-30)
+A "Monthly plan" card at the top of the Budgets page: expected income - everything assigned to budgets (savings
+categories too) = left to assign, all in the main currency at today's rate. Expected income is the total of the
+repeating income items unless the person types their own ("Use repeating income" switches back). Owner's choices:
+the same plan every month (the budgets are the plan), expected income from repeating income, editable.
 
 ## 3. Spending alerts
 A warning on the dashboard when a category is spending faster than its budget allows for this point in the month,

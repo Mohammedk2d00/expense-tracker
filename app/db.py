@@ -183,6 +183,9 @@ MIGRATIONS = [
     created_at INTEGER NOT NULL)
     """,
     "CREATE INDEX idx_recurring_user ON recurring(user_id, next_month)",
+    # 62-63: monthly plan. The income a person expects each month, typed in; NULL = use their repeating income items.
+    "ALTER TABLE users ADD COLUMN expected_income_minor INTEGER",
+    "ALTER TABLE users ADD COLUMN expected_income_currency TEXT CHECK (expected_income_currency IN ('USD', 'IQD'))",
 ]
 
 # in a function so tests can run the migrations again on a fresh test database.

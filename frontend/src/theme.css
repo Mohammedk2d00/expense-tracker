@@ -165,6 +165,15 @@ h2 {
   align-items: center;
   gap: 10px;
 }
+/* one-line forms (new category, budget limit, own rate): the text box takes the free space but never shrinks below
+   a usable width; if the buttons leave less, it moves to its own line instead of being squeezed to a sliver */
+form.row {
+  flex-wrap: wrap;
+}
+form.row > .input {
+  flex: 1 1 140px;
+  min-width: 140px;
+}
 .spread {
   display: flex;
   align-items: center;
@@ -873,6 +882,22 @@ dialog.closing::backdrop {
   animation: rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 0.45s both;
 }
 
+/* monthly plan on the Budgets page: three numbers side by side (stacked on phones) */
+.plan-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+.plan-stats .stat-value {
+  font-size: 1.6rem;
+}
+@media (max-width: 720px) {
+  .plan-stats {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}
+
 /* ---------- tablets and small laptops: the top tabs show icons only (names as tooltips), so all of them fit ---------- */
 @media (min-width: 721px) and (max-width: 1100px) {
   .topbar .tabs .nav-label {
@@ -956,11 +981,7 @@ dialog.closing::backdrop {
   .form-row {
     grid-template-columns: 1fr;
   }
-  /* one-line forms (new category, budget limit, own rate): the text box gets its own full-width line, otherwise the
-     buttons next to it squeeze it to a sliver */
-  form.row {
-    flex-wrap: wrap;
-  }
+  /* one-line forms: on phones the text box always gets its own full-width line */
   form.row > .input {
     flex: 1 1 100%;
   }

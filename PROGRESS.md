@@ -20,7 +20,7 @@ Update at the end of every session. Features are defined in the Notion PRD (see 
 | F8 | Deployment | Done: live on the home server since 2026-11-29 (details in `CLAUDE.local.md`), README, pinned versions |
 
 ## Next step
-Improvements from `improvement.md`, one at a time: next is #2, the monthly plan. Everything in the PRD is done. Owner: Nextcloud desktop client on Windows. Note: commit 26be3ec (pushed) mentions the
+Improvements from `improvement.md`, one at a time: next is #3, spending alerts. Everything in the PRD is done. Owner: Nextcloud desktop client on Windows. Note: commit 26be3ec (pushed) mentions the
 system username path once; scrub with a history rewrite + force push only if the owner wants it.
 
 ## Open questions
@@ -135,3 +135,5 @@ system username path once; scrub with a history rewrite + force push only if the
   look at EveryDollar/DollarWise/YNAB/Monarch; #1 repeating entries shipped (migrations 60-61, Repeating page, Due soon
   on the dashboard, tap to add, monthly only); top tabs icon-only between 721 and 1100 px. 108 tests. Local Playwright
   can't start (missing libnss3 on this server); browser checks done through the Playwright MCP browser, CI runs e2e.
+  #2 monthly plan shipped (migrations 62-63, `/api/plan`, card on Budgets). One-line form text boxes now keep at least
+  140px at every width (the budget limit box was ~35px on desktop). 114 tests.

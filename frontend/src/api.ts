@@ -72,6 +72,15 @@ export type Recurring = {
   next_due: string // YYYY-MM-DD
 }
 export type RecurringInput = Omit<Recurring, 'id' | 'category' | 'next_due'>
+// every amount in the person's main currency: expected income - assigned to budgets = left to assign
+export type Plan = {
+  currency: Currency
+  expected_income: number
+  expected_source: 'repeating' | 'typed'
+  repeating_income: number
+  assigned: number
+  left_to_assign: number // negative = more assigned than expected
+}
 export type Filters = { category?: string; from?: string; to?: string; q?: string; limit?: number }
 export type Summary = { count: number; total: number; currency: Currency }
 export type Trend = { currency: Currency; points: { month: string; income: number; spent: number }[] }
@@ -147,6 +156,11 @@ export const api = {
   createGoal: (input: GoalInput) => request<Goal>('POST', '/goals', input),
   updateGoal: (id: number, input: GoalInput) => request<Goal>('PUT', `/goals/${id}`, input),
   deleteGoal: (id: number) => request<void>('DELETE', `/goals/${id}`),
+
+  getPlan: () => request<Plan>('GET', '/plan'),
+  // null = use the repeating income items again
+  setExpectedIncome: (expected_income: number | null, currency?: Currency) =>
+    request<Plan>('PUT', '/plan', { expected_income, currency }),
 
   listRecurring: () => request<Recurring[]>('GET', '/recurring'),
   createRecurring: (input: RecurringInput) => request<Recurring>('POST', '/recurring', input),

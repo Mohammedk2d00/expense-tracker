@@ -162,6 +162,22 @@ class RecurringSkipIn(BaseModel):
     month: str = Field(pattern=MONTH)
 
 
+# expected_income null = go back to the total of the repeating income items
+class PlanIn(BaseModel):
+    expected_income: Decimal | None = Field(default=None, ge=0, lt=10**12, allow_inf_nan=False)
+    currency: Currency | None = None
+
+
+# the monthly plan, every amount in the person's main currency: expected income - assigned = left to assign
+class PlanOut(BaseModel):
+    currency: Currency
+    expected_income: float
+    expected_source: Literal["repeating", "typed"]
+    repeating_income: float  # total of the repeating income items, shown so the person can compare
+    assigned: float          # all budgets together (savings categories too: putting money aside is a job)
+    left_to_assign: float    # negative = more assigned than expected
+
+
 class CurrencySettingsIn(BaseModel):
     main_currency: Currency
     rate_override: float | None = Field(default=None, gt=rates.SANE[0], lt=rates.SANE[1])
