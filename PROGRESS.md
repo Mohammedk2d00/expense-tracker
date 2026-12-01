@@ -142,3 +142,7 @@ system username path once; scrub with a history rewrite + force push only if the
   latency + 4x slower CPU: first dashboard 1.9 s -> 1.4 s, returning to a page 0.3-0.4 s -> mostly under 0.2 s.
   Funnel traffic goes through Tailscale's Frankfurt relay (~200 ms per request), which the app can't change.
   #3 spending alerts shipped (`/api/reports/alerts`, Heads up card on the dashboard). 122 tests.
+- **2026-12-01 (Linux):** owner feedback: leftover now carries over. Monthly report has `carried` (all income before
+  the month - all expenses before it, spending and savings) and `left` includes it; dashboard Left card shows
+  "+X from last month" and its % chip stays this month only. Browser tab icon was Vite's default: now the lime
+  wallet mark used inside the app. 123 tests.
