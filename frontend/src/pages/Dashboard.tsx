@@ -10,6 +10,7 @@ import DueList, { dueSoon } from '../components/DueList.tsx'
 import TransactionList from '../components/TransactionList.tsx'
 import { Icon, Loading, Money, MonthSwitch, Progress } from '../components/ui.tsx'
 import { useMe } from '../me.ts'
+import { toEntry, usePending, withPending } from '../outbox.ts'
 import { useLoad } from '../useLoad.ts'
 
 const pct = (n: number) => `${Math.abs(n).toFixed(0)}%`
@@ -78,7 +79,8 @@ function MonthView({ month, r, onChange }: { month: string; r?: MonthlyReport; o
   )
 }
 
-function Stats({ r }: { r: MonthlyReport }) {
+function Stats({ r: saved }: { r: MonthlyReport }) {
+  const r = withPending(saved, usePending()) // entries added offline count straight away
   const cur = r.currency
   const change = r.prev_total > 0 ? ((r.total - r.prev_total) / r.prev_total) * 100 : null
   const leftShare = r.income > 0 ? ((r.left - r.carried) / r.income) * 100 : null // this month only
@@ -290,7 +292,9 @@ function Recent({ month }: { month: string }) {
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, 6)
   }, [month])
-  if (entries.error) return <p role="alert" className="error">{entries.error}</p>
-  if (!entries.data) return <Loading />
-  return <TransactionList entries={entries.data} empty="No transactions this month." />
+  const pending = usePending().filter((p) => p.input.date.startsWith(month)).map(toEntry)
+  const shown = [...pending, ...(entries.data ?? [])].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6)
+  if (entries.error && !pending.length) return <p role="alert" className="error">{entries.error}</p>
+  if (!entries.data && !pending.length) return <Loading />
+  return <TransactionList entries={shown} empty="No transactions this month." />
 }

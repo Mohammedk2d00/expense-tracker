@@ -1035,3 +1035,19 @@ dialog.closing::backdrop {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* offline: a thin bar under the header, and a mark on entries not sent yet */
+.offline-bar {
+  margin: 0 auto 12px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+.pending-chip {
+  margin-left: 8px;
+  font-size: 0.75rem;
+}

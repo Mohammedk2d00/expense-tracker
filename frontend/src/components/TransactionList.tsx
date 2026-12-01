@@ -22,24 +22,28 @@ export default function TransactionList({ entries, onEdit, onDelete, empty = 'No
       {entries.map((e) => {
         const key = entryKey(e)
         const color = e.kind === 'income' ? '#c6f432' : categoryColor(e.category_id!)
+        // a pending row has no rate yet (the server sets it when it arrives) and can't be edited until then
         return (
           <div className={`tx ${key === leaving ? 'leaving' : ''} ${key === fresh ? 'fresh' : ''}`} key={key}>
             <div className="tx-icon" style={{ background: `${color}22`, color }}>
-              {e.kind === 'income' ? <Icon name="income" /> : e.category![0].toUpperCase()}
+              {e.kind === 'income' ? <Icon name="income" /> : (e.category ?? '?')[0].toUpperCase()}
             </div>
             <div style={{ minWidth: 0 }}>
               <div className="tx-title">{e.title}</div>
-              <div className="muted small">{e.kind === 'income' ? 'Income' : e.category} · {dayLabel(e.date)}</div>
+              <div className="muted small">
+                {e.kind === 'income' ? 'Income' : e.category} · {dayLabel(e.date)}
+                {e.pending && <span className="chip pending-chip">Waiting to sync</span>}
+              </div>
             </div>
             <div className={`tx-amount ${e.kind === 'income' ? 'positive' : ''}`}>
               {e.kind === 'income' ? '+' : '−'}{money(e.amount, e.currency)}
-              {e.currency !== main && (
+              {e.currency !== main && e.rate > 0 && (
                 <div className="muted small" title={`at 1 USD = ${rateLabel(e.rate)} IQD`}>
                   ≈ {money(convert(e.amount, e.currency, main, e.rate), main)}
                 </div>
               )}
             </div>
-            {(onEdit || onDelete) && (
+            {(onEdit || onDelete) && !e.pending && (
               <div className="tx-actions">
                 {onEdit && (
                   <button className="icon-btn" onClick={() => onEdit(e)} aria-label={`Edit ${e.title}`}>

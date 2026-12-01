@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, entryApi, exportUrl, type Entry, type Filters } from '../api.ts'
+import { api, entryApi, exportUrl, OfflineError, type Entry, type Filters } from '../api.ts'
+import { lastBasics, queue, toEntry, usePending } from '../outbox.ts'
 import { useMe } from '../me.ts'
 import EntryForm from '../components/EntryForm.tsx'
 import TransactionList, { entryKey } from '../components/TransactionList.tsx'
@@ -26,6 +27,9 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
   const entries = useLoad(() => source.list({ ...filters, limit }), [kind, params.toString(), limit])
   const summary = useLoad(() => source.summary(filters), [kind, params.toString()])
   const categories = useLoad(api.listCategories)
+  // offline and never loaded: the names saved for offline use, so an expense can still be added
+  const categoryList = categories.data ?? lastBasics()?.categories ?? []
+  const pending = usePending().filter((p) => p.kind === kind).map(toEntry).reverse()
   const [editing, setEditing] = useState<Entry | 'new' | null>(null)
   const [error, setError] = useState<string>()
   const [leaving, setLeaving] = useState<string>()
@@ -58,8 +62,8 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
   }
 
   const { main_currency: main } = useMe()
-  const rows = entries.data ?? []
-  const count = summary.data?.count ?? rows.length
+  const rows = [...pending, ...(entries.data ?? [])]
+  const count = (summary.data?.count ?? entries.data?.length ?? 0) + pending.length
   const total = summary.data?.total ?? 0 // main currency, each row converted with its own day's rate
   const noCategories = isExpense && categories.data?.length === 0
 
@@ -113,7 +117,7 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
         </div>
 
         {(entries.error ?? error) && <p role="alert" className="error">{entries.error ?? error}</p>}
-        {entries.data === undefined && !entries.error ? (
+        {entries.data === undefined && !entries.error && !pending.length ? (
           <Loading />
         ) : (
           <TransactionList
@@ -125,7 +129,7 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
             empty={params.size ? 'Nothing matches these filters.' : `No ${label} yet.`}
           />
         )}
-        {rows.length < count && (
+        {entries.data && rows.length < count && (
           <button className="btn" onClick={() => setLimit((l) => l + PAGE)}>
             Load more ({count - rows.length} older)
           </button>
@@ -135,11 +139,20 @@ export default function Ledger({ kind }: { kind: 'expense' | 'income' }) {
       <Modal open={editing !== null} title={editing === 'new' ? `Add ${label}` : `Edit ${label}`} onClose={() => setEditing(null)}>
         <EntryForm
           key={editing === 'new' ? 'new' : editing?.id}
-          categories={isExpense ? categories.data ?? [] : undefined}
+          categories={isExpense ? categoryList : undefined}
           initial={editing === 'new' || editing === null ? undefined : editing}
           submitLabel={editing === 'new' ? `Add ${label}` : 'Save changes'}
           onSubmit={async (input) => {
-            const saved = editing === 'new' ? await source.create(input) : await source.update((editing as Entry).id, input)
+            let saved
+            try {
+              saved = editing === 'new' ? await source.create(input) : await source.update((editing as Entry).id, input)
+            } catch (err) {
+              if (!(err instanceof OfflineError) || editing !== 'new') throw err
+              queue(kind, input, categoryList) // no connection: keep it and send it when back online
+              toast("Saved offline: it will be sent when you're back online")
+              setEditing(null)
+              return
+            }
             setFresh(`${kind}-${saved.id}`)
             toast(editing === 'new' ? `${isExpense ? 'Expense' : 'Income'} added` : 'Changes saved')
             setEditing(null)

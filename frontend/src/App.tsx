@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { authApi, type Me } from './api.ts'
-import { clearLoadCache } from './useLoad.ts'
+import { api, authApi, OfflineError, type Me } from './api.ts'
+import { clearLoadCache, reloadAll, useLoad } from './useLoad.ts'
 import { MeContext } from './me.ts'
-import { Icon, Intro, ToastProvider, type IconName } from './components/ui.tsx'
+import { flush, lastBasics, rememberBasics, setOwner, usePending } from './outbox.ts'
+import { Icon, Intro, ToastProvider, useToast, type IconName } from './components/ui.tsx'
 import Budgets from './pages/Budgets.tsx'
 import Categories from './pages/Categories.tsx'
 import Dashboard from './pages/Dashboard.tsx'
@@ -35,7 +36,8 @@ export default function App() {
   }, [user?.username])
 
   useEffect(() => {
-    authApi.me().then(setSignedIn, () => setSignedIn(null))
+    // offline: open as the last person signed in here, so entries can still be added (sent once back online)
+    authApi.me().then(setSignedIn, (e) => setSignedIn(e instanceof OfflineError ? lastBasics()?.me ?? null : null))
   }, [])
   useEffect(() => {
     const expired = () => setUser(null) // any API call answered 401: the session is over
@@ -60,6 +62,33 @@ export default function App() {
 function Shell({ me, onChange, onSignedOut }: { me: Me; onChange: (me: Me) => void; onSignedOut: () => void }) {
   const location = useLocation()
   const indicator = useSlidingIndicator(location.pathname)
+  const online = useOnline()
+  const pending = usePending()
+  const toast = useToast()
+  const categories = useLoad(api.listCategories)
+  useEffect(() => setOwner(me.username), [me.username])
+  useEffect(() => rememberBasics(me, categories.data), [me, categories.data])
+  // back online (or the app just opened): send what was added offline, then bring every page up to date.
+  // While entries wait, try again every 30 s too (the phone may say "online" on Wi-Fi with no internet).
+  const waiting = pending.length > 0
+  const wasOffline = useRef(false)
+  useEffect(() => {
+    if (!online) {
+      wasOffline.current = true
+      return
+    }
+    let reconnected = wasOffline.current // pages loaded while offline need loading again, even with nothing to send
+    wasOffline.current = false
+    const send = () => flush((p, reason) => toast(`Couldn't add "${p.input.title}": ${reason}`)).then((sent) => {
+      if (sent) toast(`Sent ${sent} ${sent === 1 ? 'entry' : 'entries'} added offline`)
+      if (sent || reconnected) reloadAll()
+      reconnected = false
+    })
+    send()
+    if (!waiting) return
+    const timer = setInterval(send, 30_000)
+    return () => clearInterval(timer)
+  }, [online, waiting, me.username, toast])
 
   const links = NAV.map(([to, label, icon]) => (
     <NavLink key={to} to={to} end={to === '/'} title={label}>
@@ -82,6 +111,13 @@ function Shell({ me, onChange, onSignedOut }: { me: Me; onChange: (me: Me) => vo
           <Icon name="user" />
         </NavLink>
       </header>
+      {(!online || pending.length > 0) && (
+        <div className="offline-bar" role="status">
+          {online ? "Can't reach the server yet" : "You're offline"}
+          {pending.length > 0 && ` · ${pending.length} ${pending.length === 1 ? 'entry' : 'entries'} waiting to sync`}
+          {!online && ' · you can still add expenses and income'}
+        </div>
+      )}
       {/* on phones the same links move to a bar at the bottom of the screen */}
       <nav className="bottom-nav" aria-label="Main (mobile)">{links}</nav>
       {/* a new key per page replays the entrance animation */}
@@ -118,4 +154,18 @@ function useSlidingIndicator(path: string) {
     return () => window.removeEventListener('resize', measure)
   }, [path])
   return { navRef, style }
+}
+
+function useOnline() {
+  const [online, setOnline] = useState(navigator.onLine)
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine)
+    window.addEventListener('online', update)
+    window.addEventListener('offline', update)
+    return () => {
+      window.removeEventListener('online', update)
+      window.removeEventListener('offline', update)
+    }
+  }, [])
+  return online
 }

@@ -117,13 +117,23 @@ export class ApiError extends Error {
 // BASE_URL is "/" locally and "/expenses/" on the server (set at build time), so calls go to the right place
 const API = `${import.meta.env.BASE_URL}api`
 
+// the server could not be reached at all (no internet, or the tunnel answered "bad gateway")
+export class OfflineError extends Error {
+  constructor() {
+    super("You're offline: this needs internet")
+  }
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     method,
     credentials: 'same-origin',
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch(() => {
+    throw new OfflineError()
   })
+  if (res.status === 502 || res.status === 504) throw new OfflineError()
   if (!res.ok) {
     const data = await res.json().catch(() => null)
     // session ended (signed out elsewhere, expired): tell the app to show the sign-in screen
@@ -250,6 +260,7 @@ export type Entry = {
   rate: number // IQD per USD on the day it was saved
   category_id?: number
   category?: string
+  pending?: boolean // added offline, not sent yet
 }
 export type EntryInput = { title: string; amount: number; date: string; currency: Currency; category_id?: number }
 

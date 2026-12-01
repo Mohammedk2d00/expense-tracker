@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { api, authApi, CURRENCIES, rateLabel, usersApi, type Currency, type Me, type User } from '../api.ts'
 import { Icon, Loading, Segmented, useToast } from '../components/ui.tsx'
+import { forget, usePending } from '../outbox.ts'
 import { useLoad } from '../useLoad.ts'
 
 const EVENT_LABELS: Record<string, string> = {
@@ -54,9 +55,13 @@ export default function Settings({ me, onChange, onSignedOut }: {
   const toast = useToast()
   const refreshMe = async () => onChange(await authApi.me())
 
+  const pending = usePending().length
+
   async function signOut(everywhere: boolean) {
     if (everywhere && !confirm('Sign out on every device, including this one?')) return
+    if (pending && !confirm(`${pending} ${pending === 1 ? 'entry was' : 'entries were'} added offline and not sent yet. Signing out deletes ${pending === 1 ? 'it' : 'them'}. Sign out anyway?`)) return
     await (everywhere ? authApi.logoutAll() : authApi.logout()).catch(() => undefined)
+    forget(me.username) // nothing of this person stays on the device
     onSignedOut()
   }
 

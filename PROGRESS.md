@@ -146,3 +146,10 @@ system username path once; scrub with a history rewrite + force push only if the
   the month - all expenses before it, spending and savings) and `left` includes it; dashboard Left card shows
   "+X from last month" and its % chip stays this month only. Browser tab icon was Vite's default: now the lime
   wallet mark used inside the app. 123 tests.
+- **2026-12-01 (Linux):** offline adds (owner chose "save nothing": no money data on the device). `public/sw.js`
+  caches only the app's files (network first, never /api), so the app opens offline. Expenses/income added without a
+  connection wait in `outbox.ts` (localStorage per person), count in Left/Spent/Income and the recent list at once,
+  show "Waiting to sync", and are sent on reconnect (and every 30 s while waiting); refused ones are dropped with a
+  toast. Category names + name/currency kept for an offline cold start; all wiped on sign-out (warns if unsent).
+  Offline entries get the exchange rate of the day they sync. `e2e/offline.spec.ts` added; steps checked in the
+  Playwright MCP browser (local Playwright still lacks libnss3). 123 tests.

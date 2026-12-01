@@ -36,6 +36,9 @@ Changed 2026-11-28: **finishing fast is the goal; learning is no longer a goal.*
 - `frontend/src/`: `api.ts` (every API call, types, formatting, category colours), `useLoad.ts` (data-loading hook),
   `charts.ts`, `components/` (`ui.tsx` icons/Money/Modal/Progress, `EntryForm.tsx`, `TransactionList.tsx`, `DueList.tsx`),
   `pages/` (Dashboard, Ledger = Expenses and Income, Budgets, Goals, Repeating, Categories, Settings, Login); `me.ts` = signed-in person context.
+  Offline adds: `outbox.ts` (entries added without internet wait in localStorage per person, sent on reconnect, counted
+  in the dashboard at once; only name/currency/category names kept for offline start, wiped on sign-out) and
+  `public/sw.js` (caches the app's own files only, never `/api`: no money data on the device).
 - The Jinja2 pages (`templets/`) were removed on 2026-11-28 when React replaced them.
 - `frontend/e2e/`: Playwright browser tests (`npm run test:e2e`); `e2e/server.py` starts the app on a throwaway DB
   with test accounts (owner = admin + 2FA, alice/bob/carol/dave/erin password-only, carol has 120 expenses) and a fixed rate.
