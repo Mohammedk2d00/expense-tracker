@@ -43,6 +43,11 @@ def monthly_report(month, user):
         income = conn.execute(f"""SELECT {sums("i", "i.amount_minor")} FROM incomes i
                                   WHERE i.user_id = ? AND i.received_on >= ? AND i.received_on < ?""",
                               (uid, f"{month}-01", f"{next_month}-01")).fetchone()
+        # everything left over from earlier months (income - every expense, spending and savings) carries into this one
+        income_before = conn.execute(f"SELECT {sums('i', 'i.amount_minor')} FROM incomes i WHERE i.user_id = ? AND i.received_on < ?",
+                                     (uid, f"{month}-01")).fetchone()
+        out_before = conn.execute(f"SELECT {sums('e', 'e.price_minor')} FROM expenses e WHERE e.user_id = ? AND e.spent_on < ?",
+                                  (uid, f"{month}-01")).fetchone()
     categories = sorted(({
         "category_id": r["category_id"], "name": r["name"], "kind": r["kind"], "n": r["n"],
         "total": pick(r, main),
@@ -52,10 +57,11 @@ def monthly_report(month, user):
     spent = sum(c["total"] for c in categories if c["kind"] == "spending")
     put_aside = sum(c["total"] for c in categories if c["kind"] == "savings")
     income_total = pick(income, main)
+    carried = pick(income_before, main) - pick(out_before, main)
     r = lambda x: rates.round_money(x, main)
     return {"month": month, "prev_month": prev_month, "next_month": next_month, "currency": main, "iqd_per_usd": rate_now,
             "total": r(spent), "prev_total": r(pick(prev, main)), "income": r(income_total), "put_aside": r(put_aside),
-            "left": r(income_total - spent - put_aside), "categories": categories}
+            "carried": r(carried), "left": r(carried + income_total - spent - put_aside), "categories": categories}
 
 
 # income and spending for several months in two grouped queries (the chart used to make one report call per month)

@@ -139,6 +139,7 @@ def test_data_is_private_per_person(client):
     assert len(guest.get("/api/budgets").json()) == 1
     report = guest.get("/api/reports/monthly?month=2026-11").json()
     assert (report["total"], report["income"], len(report["categories"])) == (10, 100, 1)
+    assert guest.get("/api/reports/monthly?month=2026-12").json()["carried"] == 90     # only the guest's own leftover
     assert [e["event"] for e in guest.get("/api/auth/activity").json()] == ["sign_in"]
 
     # the owner's ids, used by the guest: all "not found", and nothing changes

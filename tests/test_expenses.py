@@ -199,7 +199,7 @@ def test_monthly_report_totals(client):
     # by hand: food 10 + 5.25 = 15.25, transport 2 + 1.5 = 3.50, total 18.75 (Oct 31 and Dec 1 left out)
     assert report(client, "2026-11").json() == {
         "month": "2026-11", "prev_month": "2026-10", "next_month": "2026-12", "currency": "USD", "iqd_per_usd": 1500.0,
-        "total": 18.75, "prev_total": 100, "income": 0, "put_aside": 0, "left": -18.75,
+        "total": 18.75, "prev_total": 100, "income": 0, "put_aside": 0, "carried": -100, "left": -118.75,
         "categories": [{"category_id": 1, "name": "food", "kind": "spending", "n": 2, "total": 15.25, "monthly_limit": None},
                        {"category_id": 2, "name": "transport", "kind": "spending", "n": 2, "total": 3.5, "monthly_limit": None}],
     }
@@ -316,4 +316,15 @@ def test_report_income_and_saved(client):
     client.post("/api/incomes", json=INCOME)                                         # Nov 2500
     client.post("/api/incomes", json={**INCOME, "amount": 99, "received_on": "2026-12-01"})  # not in Nov
     r = report(client, "2026-11").json()
-    assert (r["income"], r["total"], r["left"], r["prev_total"]) == (2500, 400, 2100, 250)
+    assert (r["income"], r["total"], r["carried"], r["left"], r["prev_total"]) == (2500, 400, -250, 1850, 250)
+
+
+def test_leftover_carries_into_later_months(client):
+    client.post("/api/incomes", json={**INCOME, "amount": 1000, "received_on": "2026-10-01"})
+    add(client, price=400, spent_on="2026-10-20")
+    nov = report(client, "2026-11").json()
+    assert (nov["carried"], nov["left"]) == (600, 600)            # nothing new in Nov: Oct's 600 is still there
+    add(client, price=50, spent_on="2026-11-02")
+    dec = report(client, "2026-12").json()
+    assert (dec["carried"], dec["left"]) == (550, 550)            # Oct 600 + Nov -50
+    assert report(client, "2026-10").json()["carried"] == 0       # nothing before October

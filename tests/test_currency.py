@@ -89,7 +89,8 @@ def test_savings_count_as_put_aside_not_spent(client):
     spend(client, food, 999, "USD", day="2026-10-05")
     spend(client, car, 9_999_000, "IQD", day="2026-10-06")                                   # savings never count as last month's spending
     r = report(client)
-    assert (r["total"], r["put_aside"], r["left"], r["prev_total"]) == (300, 200, 500, 999)
+    assert (r["total"], r["put_aside"], r["prev_total"]) == (300, 200, 999)
+    assert (r["carried"], r["left"]) == (-999 - 6666, 500 - 999 - 6666)                    # October's money carries over
 
 
 def test_goal_progress_converts_to_the_goal_currency(client):

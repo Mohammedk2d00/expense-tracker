@@ -60,7 +60,8 @@ class MonthlyReport(BaseModel):
     prev_total: float      # spent the month before, for "vs last month"
     income: float
     put_aside: float       # moved into savings categories
-    left: float            # income - spent - put aside; negative means more went out than came in
+    carried: float         # left over from all earlier months (negative = more went out than came in)
+    left: float            # carried + income - spent - put aside; negative means more went out than came in
     categories: list[CategoryTotal]
 
 

@@ -38,7 +38,8 @@ export type MonthlyReport = {
   prev_total: number
   income: number
   put_aside: number
-  left: number
+  carried: number // left over from all earlier months (negative = more went out)
+  left: number // carried + income - spent - put aside
   categories: CategoryTotal[]
 }
 export type Goal = {

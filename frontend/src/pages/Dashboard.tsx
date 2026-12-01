@@ -81,7 +81,7 @@ function MonthView({ month, r, onChange }: { month: string; r?: MonthlyReport; o
 function Stats({ r }: { r: MonthlyReport }) {
   const cur = r.currency
   const change = r.prev_total > 0 ? ((r.total - r.prev_total) / r.prev_total) * 100 : null
-  const leftShare = r.income > 0 ? (r.left / r.income) * 100 : null
+  const leftShare = r.income > 0 ? ((r.left - r.carried) / r.income) * 100 : null // this month only
   return (
     <div className="grid stats">
       <div className="card accent">
@@ -90,6 +90,11 @@ function Stats({ r }: { r: MonthlyReport }) {
           {leftShare !== null && <span className="chip" title="Share of income not spent or put aside">{leftShare.toFixed(0)}%</span>}
         </div>
         <div className="stat-value"><Money value={r.left} currency={cur} /></div>
+        {r.carried !== 0 && (
+          <div className="small muted" title="Left over from earlier months">
+            {r.carried > 0 ? '+' : '−'}{money(Math.abs(r.carried), cur)} from last month
+          </div>
+        )}
       </div>
       <div className="card">
         <span className="stat-label">Income</span>
