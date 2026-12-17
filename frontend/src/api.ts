@@ -20,14 +20,15 @@ export type Income = { id: number; title: string; amount: number; received_on: s
 export type IncomeInput = Omit<Income, 'id' | 'iqd_per_usd'>
 export type CategoryKind = 'spending' | 'savings'
 export type Category = { id: number; name: string; kind: CategoryKind }
-export type Budget = { category_id: number; name: string; monthly_limit: number | null; currency: Currency | null }
+export type Budget = { category_id: number; name: string; monthly_limit: number | null; currency: Currency | null; rollover: boolean }
 export type CategoryTotal = {
   category_id: number
   name: string
   kind: CategoryKind
   n: number
   total: number // in the report's currency
-  monthly_limit: number | null
+  monthly_limit: number | null // includes rolled_over
+  rolled_over: number // unspent budget carried in from earlier months
 }
 // every amount is in the person's main currency
 export type MonthlyReport = {
@@ -172,8 +173,9 @@ export const api = {
   deleteCategory: (id: number) => request<void>('DELETE', `/categories/${id}`),
 
   listBudgets: () => request<Budget[]>('GET', '/budgets'),
-  setBudget: (categoryId: number, monthly_limit: number | null, currency: Currency) =>
-    request<Budget>('PUT', `/budgets/${categoryId}`, { monthly_limit, currency }),
+  // rollover left out = keep as it is
+  setBudget: (categoryId: number, monthly_limit: number | null, currency: Currency, rollover?: boolean) =>
+    request<Budget>('PUT', `/budgets/${categoryId}`, { monthly_limit, currency, rollover }),
 
   listGoals: () => request<Goal[]>('GET', '/goals'),
   createGoal: (input: GoalInput) => request<Goal>('POST', '/goals', input),

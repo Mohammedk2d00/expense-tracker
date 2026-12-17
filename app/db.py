@@ -197,6 +197,10 @@ MIGRATIONS = [
     # 65: "paid from savings": a purchase paid with money put aside earlier in a savings category. It counts as
     # spending in its own category and takes that much back out of the savings category, so Left drops only once.
     "ALTER TABLE expenses ADD COLUMN paid_from INTEGER REFERENCES categories(id)",
+    # 66-67: budget rollover. rollover_since = the first month whose unspent amount carries on (NULL = off);
+    # carried_minor = what had already carried into that month (kept when the limit changes), in the budget's currency.
+    "ALTER TABLE budgets ADD COLUMN rollover_since TEXT",
+    "ALTER TABLE budgets ADD COLUMN carried_minor INTEGER NOT NULL DEFAULT 0",
 ]
 
 # in a function so tests can run the migrations again on a fresh test database.

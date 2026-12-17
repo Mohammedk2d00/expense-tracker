@@ -49,7 +49,8 @@ class CategoryTotal(BaseModel):
     kind: str
     n: int
     total: float                  # in the report's currency
-    monthly_limit: float | None   # converted to the report's currency
+    monthly_limit: float | None   # converted to the report's currency; includes rolled_over
+    rolled_over: float = 0        # unspent budget carried in from earlier months (rollover budgets only)
 
 
 # every amount is in the person's main currency (currency), converted with each entry's own rate
@@ -102,6 +103,7 @@ class Category(BaseModel):
 class BudgetIn(BaseModel):
     monthly_limit: Decimal | None = Field(default=None, gt=0, lt=10**12, allow_inf_nan=False)
     currency: Currency | None = None
+    rollover: bool | None = None  # carry unspent money into next month; left out = keep as it is
 
 
 class Budget(BaseModel):
@@ -109,6 +111,7 @@ class Budget(BaseModel):
     name: str
     monthly_limit: float | None
     currency: Currency | None
+    rollover: bool = False
 
 
 class GoalIn(BaseModel):

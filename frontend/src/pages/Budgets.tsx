@@ -31,7 +31,7 @@ export default function Budgets() {
       <div className="grid cards">
         {budgets.data.map((b) => (
           <BudgetCard key={b.category_id} budget={{ ...b, kind: kindOf.get(b.category_id) }} spent={spentBy.get(b.category_id)}
-                      main={report.data!.currency} onSaved={() => { report.reload(); plan.reload() }} />
+                      main={report.data!.currency} onSaved={() => { budgets.reload(); report.reload(); plan.reload() }} />
         ))}
       </div>
     </div>
@@ -128,12 +128,14 @@ function BudgetCard({ budget, spent, main, onSaved }: {
   const total = spent?.total ?? 0
   const cap = spent?.monthly_limit ?? null // already converted to the main currency by the server
 
-  async function save(e: FormEvent) {
-    e.preventDefault()
+  async function save(e?: FormEvent, rollover?: boolean) {
+    e?.preventDefault()
     setStatus(undefined)
     try {
-      const result = await api.setBudget(budget.category_id, limit === '' ? null : Number(limit), currency)
-      toast(result.monthly_limit === null ? `${budget.name} budget removed` : `${budget.name} budget saved`)
+      const result = await api.setBudget(budget.category_id, limit === '' ? null : Number(limit), currency, rollover)
+      toast(result.monthly_limit === null ? `${budget.name} budget removed`
+        : rollover === undefined ? `${budget.name} budget saved`
+          : `${budget.name}: unspent money ${rollover ? 'now rolls over' : 'no longer rolls over'}`)
       onSaved()
     } catch (err) {
       setStatus((err as Error).message)
@@ -155,6 +157,7 @@ function BudgetCard({ budget, spent, main, onSaved }: {
           {cap === null ? `${budget.kind === 'savings' ? 'put aside' : 'spent'} this month · no budget` : (
             total > cap ? `${money(total - cap, main)} over ${money(cap, main)}` : `${money(cap - total, main)} left of ${money(cap, main)}`
           )}
+          {spent && spent.rolled_over > 0 && ` · includes ${money(spent.rolled_over, main)} rolled over`}
         </span>
       </div>
       {cap !== null && <Progress spent={total} limit={cap} />}
@@ -165,6 +168,12 @@ function BudgetCard({ budget, spent, main, onSaved }: {
         <Segmented label={`Currency of the ${budget.name} limit`} value={currency} options={CURRENCIES} onChange={setCurrency} />
         <button className="btn">Save</button>
       </form>
+      {budget.monthly_limit !== null && (
+        <label className="row small muted">
+          <input type="checkbox" checked={budget.rollover} onChange={(e) => save(undefined, e.target.checked)} />
+          Roll over unspent money to next month
+        </label>
+      )}
       {status && <span role="alert" className="error small">{status}</span>}
     </section>
   )

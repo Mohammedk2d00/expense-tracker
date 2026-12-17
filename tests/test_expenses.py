@@ -200,8 +200,8 @@ def test_monthly_report_totals(client):
     assert report(client, "2026-11").json() == {
         "month": "2026-11", "prev_month": "2026-10", "next_month": "2026-12", "currency": "USD", "iqd_per_usd": 1500.0,
         "total": 18.75, "prev_total": 100, "income": 0, "put_aside": 0, "carried": -100, "left": -118.75,
-        "categories": [{"category_id": 1, "name": "food", "kind": "spending", "n": 2, "total": 15.25, "monthly_limit": None},
-                       {"category_id": 2, "name": "transport", "kind": "spending", "n": 2, "total": 3.5, "monthly_limit": None}],
+        "categories": [{"category_id": 1, "name": "food", "kind": "spending", "n": 2, "total": 15.25, "monthly_limit": None, "rolled_over": 0},
+                       {"category_id": 2, "name": "transport", "kind": "spending", "n": 2, "total": 3.5, "monthly_limit": None, "rolled_over": 0}],
     }
 
 
@@ -241,12 +241,12 @@ def test_report_shows_budgets(client):
     assert rows["food"]["total"] > rows["food"]["monthly_limit"]              # 12 > 10: over budget
     assert rows["transport"]["total"] <= rows["transport"]["monthly_limit"]   # 2 <= 50
     assert rows["rent"] == {"category_id": 3, "name": "rent", "kind": "spending", "n": 0, "total": 0,
-                            "monthly_limit": 500}  # shown with no spending
+                            "monthly_limit": 500, "rolled_over": 0}  # shown with no spending
 
 
 def test_budget_set_update_remove(client):
     add_category(client, "food")
-    assert client.get("/api/budgets").json() == [{"category_id": 1, "name": "food", "monthly_limit": None, "currency": None}]
+    assert client.get("/api/budgets").json() == [{"category_id": 1, "name": "food", "monthly_limit": None, "currency": None, "rollover": False}]
     assert set_budget(client, 1, 10).json()["monthly_limit"] == 10
     assert set_budget(client, 1, 25).json()["monthly_limit"] == 25  # second save updates, not duplicates
     assert set_budget(client, 1, None).json()["monthly_limit"] is None  # null removes

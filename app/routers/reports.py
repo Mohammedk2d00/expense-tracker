@@ -10,6 +10,7 @@ from fastapi import Query
 
 import rates
 from app.common import MonthParam, pick, shift_month, sums
+from app.routers.budgets import rollover_carries
 from app.db import get_conn
 from app.models import Alerts, MonthlyReport, Trend
 from app.security import CurrentUser
@@ -44,6 +45,7 @@ def monthly_report(month, user):
         prev = conn.execute(f"""SELECT {sums("e", "e.price_minor")} FROM expenses e JOIN categories c ON c.id = e.category_id
                                 WHERE e.user_id = ? AND c.kind = 'spending' AND e.spent_on >= ? AND e.spent_on < ?""",
                             (uid, f"{prev_month}-01", f"{month}-01")).fetchone()
+        carries = rollover_carries(conn, uid, month)
         income = conn.execute(f"""SELECT {sums("i", "i.amount_minor")} FROM incomes i
                                   WHERE i.user_id = ? AND i.received_on >= ? AND i.received_on < ?""",
                               (uid, f"{month}-01", f"{next_month}-01")).fetchone()
@@ -58,7 +60,10 @@ def monthly_report(month, user):
         "category_id": r["category_id"], "name": r["name"], "kind": r["kind"], "n": r["n"],
         "total": rates.round_money(pick(r, main) - pick({"usd": r["out_usd"], "iqd": r["out_iqd"]}, main), main),
         "monthly_limit": None if r["limit_minor"] is None else rates.round_money(rates.convert(
-            rates.to_major(r["limit_minor"], r["budget_currency"]), r["budget_currency"], main, rate_now), main),
+            rates.to_major(r["limit_minor"], r["budget_currency"]) + carries.get(r["category_id"], 0),
+            r["budget_currency"], main, rate_now), main),
+        "rolled_over": rates.round_money(rates.convert(carries.get(r["category_id"], 0), r["budget_currency"] or main,
+                                                       main, rate_now), main),
     } for r in rows), key=lambda c: (-c["total"], c["name"].lower()))
     spent = sum(c["total"] for c in categories if c["kind"] == "spending")
     put_aside = sum(c["total"] for c in categories if c["kind"] == "savings")

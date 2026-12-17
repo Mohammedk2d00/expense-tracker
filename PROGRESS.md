@@ -167,3 +167,9 @@ system username path once; scrub with a history rewrite + force push only if the
   (owner's choice: Wayfinder is spent in steps). Form: "Paid from" select for spending categories; lists show
   "from Wayfinder". Offline queue and the Claude connector know it. 128 tests. Next: 2/3 unspent budget rolls over,
   3/3 month cycle starting on payday (salary 12th-17th).
+- **2026-12-17 (Linux):** owner feedback 2/3, budget rollover: a "Roll over unspent money" switch per budget
+  (migrations 66-67: `rollover_since`, `carried_minor`). Unspent budget adds to next month's; overspending carries
+  nothing (owner's choice), so the carry never goes below 0. Changing the limit keeps what already rolled in and
+  counts the new limit from this month. Report: `monthly_limit` includes `rolled_over` (alerts, dashboard and the
+  connector use it); the plan still uses the plain limits. 130 tests (`test_rollover.py`). Known flaky old test:
+  `test_lockout_is_per_person` fails about 1 run in 10 (2FA time window). Next: 3/3 month cycle starting on payday.

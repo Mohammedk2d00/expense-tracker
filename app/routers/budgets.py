@@ -1,20 +1,23 @@
 """Monthly budgets per category."""
 
 from contextlib import closing
+from datetime import date
 
 from fastapi import APIRouter
 
 import rates
-from app.common import MAJOR, load_user, minor_or_422, own_category_or_404
+from app.common import MAJOR, load_user, minor_or_422, own_category_or_404, pick, shift_month, sums
 from app.db import get_conn
 from app.models import Budget, BudgetIn, PlanIn, PlanOut
 from app.security import CurrentUser
 
 router = APIRouter()
 
+today = date.today  # tests pin the date here
+
 
 BUDGETS_SQL = f"""SELECT c.id AS category_id, c.name, {MAJOR.format(a="b.limit_minor", cur="b.currency")} AS monthly_limit,
-                         b.currency FROM categories c
+                         b.currency, b.rollover_since IS NOT NULL AS rollover FROM categories c
                  LEFT JOIN budgets b ON b.category_id = c.id WHERE c.user_id = ?"""
 
 
@@ -25,6 +28,31 @@ def api_list_budgets(user: CurrentUser):
         return [dict(r) for r in conn.execute(BUDGETS_SQL + " ORDER BY c.name", (user["id"],))]
 
 
+def rollover_carries(conn, user_id, month):
+    """Unspent budget carried into `month` for each rollover budget, in the budget's own currency.
+    Only leftovers carry: an overspent month passes on nothing (owner's choice), so it never goes below 0."""
+    rows = conn.execute("""SELECT b.category_id, b.limit_minor, b.currency, b.rollover_since, b.carried_minor
+                           FROM budgets b JOIN categories c ON c.id = b.category_id
+                           WHERE c.user_id = ? AND b.rollover_since <= ?""", (user_id, month)).fetchall()
+    if not rows:
+        return {}
+    start = min(r["rollover_since"] for r in rows)
+    spent = {(s["category_id"], s["m"]): s for s in conn.execute(f"""
+        SELECT e.category_id, substr(e.spent_on, 1, 7) AS m, {sums("e", "e.price_minor")} FROM expenses e
+        WHERE e.user_id = ? AND e.spent_on >= ? AND e.spent_on < ? GROUP BY e.category_id, m""",
+        (user_id, f"{start}-01", f"{month}-01"))}
+    carries = {}
+    for r in rows:
+        cur, m = r["currency"], r["rollover_since"]
+        limit, carry = rates.to_major(r["limit_minor"], cur), rates.to_major(r["carried_minor"], cur)
+        while m < month:
+            row = spent.get((r["category_id"], m))
+            carry = max(0, carry + limit - (pick(row, cur) if row else 0))
+            m = shift_month(m, 1)
+        carries[r["category_id"]] = carry
+    return carries
+
+
 @router.put("/api/budgets/{category_id}", response_model=Budget)
 def api_set_budget(user: CurrentUser, category_id: int, budget: BudgetIn):
     with closing(get_conn()) as conn:
@@ -33,10 +61,23 @@ def api_set_budget(user: CurrentUser, category_id: int, budget: BudgetIn):
             conn.execute("DELETE FROM budgets WHERE category_id = ?", (category_id,))
         else:
             currency = budget.currency or user["main_currency"]
-            conn.execute("""INSERT INTO budgets (category_id, limit_minor, currency) VALUES (?, ?, ?)
+            month = today().strftime("%Y-%m")
+            old = conn.execute("SELECT rollover_since FROM budgets WHERE category_id = ?", (category_id,)).fetchone()
+            on = (old is not None and old["rollover_since"] is not None) if budget.rollover is None else budget.rollover
+            # restart the count from this month, keeping what already carried in (so a new limit only counts from now)
+            carried = 0
+            if on and old is not None and old["rollover_since"] is not None:
+                carry = rollover_carries(conn, user["id"], month).get(category_id, 0)
+                old_cur = conn.execute("SELECT currency FROM budgets WHERE category_id = ?", (category_id,)).fetchone()[0]
+                carried = round(rates.convert(carry, old_cur, currency, rates.effective_rate(conn, user))
+                                * rates.MINOR_PER_MAJOR[currency])
+            conn.execute("""INSERT INTO budgets (category_id, limit_minor, currency, rollover_since, carried_minor)
+                            VALUES (?, ?, ?, ?, ?)
                             ON CONFLICT(category_id) DO UPDATE SET limit_minor = excluded.limit_minor,
-                            currency = excluded.currency""",
-                         (category_id, minor_or_422(budget.monthly_limit, currency), currency))
+                            currency = excluded.currency, rollover_since = excluded.rollover_since,
+                            carried_minor = excluded.carried_minor""",
+                         (category_id, minor_or_422(budget.monthly_limit, currency), currency,
+                          month if on else None, carried))
         conn.commit()
         return dict(conn.execute(BUDGETS_SQL + " AND c.id = ?", (user["id"], category_id)).fetchone())
 
