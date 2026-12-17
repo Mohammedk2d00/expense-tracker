@@ -7,6 +7,7 @@ from fastapi import APIRouter
 
 import rates
 from app.common import MAJOR, load_user, minor_or_422, own_category_or_404, pick, shift_month, sums
+from app.cycles import Cycles
 from app.db import get_conn
 from app.models import Budget, BudgetIn, PlanIn, PlanOut
 from app.security import CurrentUser
@@ -28,7 +29,7 @@ def api_list_budgets(user: CurrentUser):
         return [dict(r) for r in conn.execute(BUDGETS_SQL + " ORDER BY c.name", (user["id"],))]
 
 
-def rollover_carries(conn, user_id, month):
+def rollover_carries(conn, user_id, month, cycles=None):
     """Unspent budget carried into `month` for each rollover budget, in the budget's own currency.
     Only leftovers carry: an overspent month passes on nothing (owner's choice), so it never goes below 0."""
     rows = conn.execute("""SELECT b.category_id, b.limit_minor, b.currency, b.rollover_since, b.carried_minor
@@ -36,11 +37,18 @@ def rollover_carries(conn, user_id, month):
                            WHERE c.user_id = ? AND b.rollover_since <= ?""", (user_id, month)).fetchall()
     if not rows:
         return {}
-    start = min(r["rollover_since"] for r in rows)
+    cycles = cycles or Cycles(conn, user_id)
+    months, m = [], min(r["rollover_since"] for r in rows)
+    while m < month:
+        months.append(m)
+        m = shift_month(m, 1)
+    if not months:
+        return {r["category_id"]: rates.to_major(r["carried_minor"], r["currency"]) for r in rows}
+    table, params = cycles.values(months)  # spending per cycle (payday to payday)
     spent = {(s["category_id"], s["m"]): s for s in conn.execute(f"""
-        SELECT e.category_id, substr(e.spent_on, 1, 7) AS m, {sums("e", "e.price_minor")} FROM expenses e
-        WHERE e.user_id = ? AND e.spent_on >= ? AND e.spent_on < ? GROUP BY e.category_id, m""",
-        (user_id, f"{start}-01", f"{month}-01"))}
+        WITH {table} SELECT e.category_id, c.m, {sums("e", "e.price_minor")}
+        FROM c JOIN expenses e ON e.spent_on >= c.s AND e.spent_on < c.e
+        WHERE e.user_id = ? GROUP BY e.category_id, c.m""", (*params, user_id))}
     carries = {}
     for r in rows:
         cur, m = r["currency"], r["rollover_since"]
@@ -61,7 +69,7 @@ def api_set_budget(user: CurrentUser, category_id: int, budget: BudgetIn):
             conn.execute("DELETE FROM budgets WHERE category_id = ?", (category_id,))
         else:
             currency = budget.currency or user["main_currency"]
-            month = today().strftime("%Y-%m")
+            month = Cycles(conn, user["id"]).of(today())
             old = conn.execute("SELECT rollover_since FROM budgets WHERE category_id = ?", (category_id,)).fetchone()
             on = (old is not None and old["rollover_since"] is not None) if budget.rollover is None else budget.rollover
             # restart the count from this month, keeping what already carried in (so a new limit only counts from now)

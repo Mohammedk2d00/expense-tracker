@@ -19,7 +19,7 @@ from app.security import CurrentUser
 router = APIRouter()
 
 RECURRING_SQL = f"""SELECT r.id, r.kind, r.title, r.amount_minor, {MAJOR.format(a="r.amount_minor", cur="r.currency")} AS amount,
-                           r.currency, r.category_id, c.name AS category, r.day, r.next_month
+                           r.currency, r.category_id, c.name AS category, r.day, r.next_month, r.is_salary
                     FROM recurring r LEFT JOIN categories c ON c.id = r.category_id WHERE r.user_id = ?"""
 
 
@@ -31,7 +31,7 @@ def due_date(month: str, day: int) -> date:
 
 def recurring_out(row):
     return {**{k: row[k] for k in ("id", "kind", "title", "amount", "currency", "category_id", "category", "day", "next_month")},
-            "next_due": due_date(row["next_month"], row["day"])}
+            "next_due": due_date(row["next_month"], row["day"]), "salary": bool(row["is_salary"])}
 
 
 def get_recurring_or_404(conn, user_id, recurring_id):
@@ -49,7 +49,8 @@ def checked_values(conn, user, item: RecurringIn):
         own_category_or_404(conn, user["id"], item.category_id)
     currency = item.currency or user["main_currency"]
     return (item.kind, item.title.strip(), minor_or_422(item.amount, currency), currency,
-            item.category_id if item.kind == "expense" else None, item.day, item.next_month)
+            item.category_id if item.kind == "expense" else None, item.day, item.next_month,
+            int(item.salary and item.kind == "income"))
 
 
 @router.get("/api/recurring", response_model=list[RecurringOut])
@@ -63,7 +64,8 @@ def api_list_recurring(user: CurrentUser):
 def api_create_recurring(user: CurrentUser, item: RecurringIn):
     with closing(get_conn()) as conn:
         recurring_id = conn.execute("""INSERT INTO recurring (kind, title, amount_minor, currency, category_id, day, next_month,
-                                                              user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                                              is_salary, user_id, created_at)
+                                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                                     (*checked_values(conn, user, item), user["id"], int(time.time()))).lastrowid
         conn.commit()
         return recurring_out(get_recurring_or_404(conn, user["id"], recurring_id))
@@ -74,7 +76,7 @@ def api_update_recurring(user: CurrentUser, recurring_id: int, item: RecurringIn
     with closing(get_conn()) as conn:
         get_recurring_or_404(conn, user["id"], recurring_id)
         conn.execute("""UPDATE recurring SET kind = ?, title = ?, amount_minor = ?, currency = ?, category_id = ?, day = ?,
-                        next_month = ? WHERE id = ? AND user_id = ?""",
+                        next_month = ?, is_salary = ? WHERE id = ? AND user_id = ?""",
                      (*checked_values(conn, user, item), recurring_id, user["id"]))
         conn.commit()
         return recurring_out(get_recurring_or_404(conn, user["id"], recurring_id))
@@ -109,7 +111,7 @@ def api_add_recurring(user: CurrentUser, recurring_id: int, body: RecurringAddIn
         if row["kind"] == "expense":
             insert_expense(conn, user, row["title"], amount, row["category_id"], on, row["currency"])
         else:
-            insert_income(conn, user, row["title"], amount, on, row["currency"])
+            insert_income(conn, user, row["title"], amount, on, row["currency"], bool(row["is_salary"]))
         conn.commit()
         return recurring_out(get_recurring_or_404(conn, user["id"], recurring_id))
 

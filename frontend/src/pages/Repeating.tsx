@@ -67,7 +67,7 @@ export default function Repeating() {
                   <div style={{ minWidth: 0 }}>
                     <div className="tx-title">{r.title}</div>
                     <div className="muted small">
-                      {r.kind === 'income' ? 'Income' : r.category} · day {r.day} · next {dayLabel(r.next_due)}
+                      {r.kind === 'income' ? (r.salary ? 'Salary' : 'Income') : r.category} · day {r.day} · next {dayLabel(r.next_due)}
                     </div>
                   </div>
                   <div className={`tx-amount ${r.kind === 'income' ? 'positive' : ''}`}>
@@ -120,6 +120,7 @@ function RecurringForm({ initial, categories, onSubmit }: {
   const [currency, setCurrency] = useState<Currency>(initial?.currency ?? main_currency)
   const [categoryId, setCategoryId] = useState(initial?.category_id ? String(initial.category_id) : '')
   const [day, setDay] = useState(String(initial?.day ?? 1))
+  const [salary, setSalary] = useState(initial?.salary ?? false)
   const [month, setMonth] = useState(initial?.next_month ?? firstMonth(1))
   const [monthTouched, setMonthTouched] = useState(!!initial)
   const [error, setError] = useState<string>()
@@ -137,7 +138,7 @@ function RecurringForm({ initial, categories, onSubmit }: {
     try {
       await onSubmit({
         kind, title, amount: Number(amount), currency, day: Number(day), next_month: month,
-        category_id: kind === 'expense' ? Number(categoryId) : null,
+        category_id: kind === 'expense' ? Number(categoryId) : null, salary: kind === 'income' && salary,
       })
     } catch (err) {
       setError((err as Error).message)
@@ -165,6 +166,12 @@ function RecurringForm({ initial, categories, onSubmit }: {
             <option value="">Choose a category</option>
             {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
+        </label>
+      )}
+      {kind === 'income' && (
+        <label className="row small">
+          <input type="checkbox" checked={salary} onChange={(e) => setSalary(e.target.checked)} />
+          Salary: each one starts a new month on the day it arrives
         </label>
       )}
       <div className="form-row">

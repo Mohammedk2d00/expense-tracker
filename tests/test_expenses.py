@@ -199,7 +199,7 @@ def test_monthly_report_totals(client):
     # by hand: food 10 + 5.25 = 15.25, transport 2 + 1.5 = 3.50, total 18.75 (Oct 31 and Dec 1 left out)
     assert report(client, "2026-11").json() == {
         "month": "2026-11", "prev_month": "2026-10", "next_month": "2026-12", "currency": "USD", "iqd_per_usd": 1500.0,
-        "total": 18.75, "prev_total": 100, "income": 0, "put_aside": 0, "carried": -100, "left": -118.75,
+        "start": "2026-11-01", "end": "2026-11-30", "total": 18.75, "prev_total": 100, "income": 0, "put_aside": 0, "carried": -100, "left": -118.75,
         "categories": [{"category_id": 1, "name": "food", "kind": "spending", "n": 2, "total": 15.25, "monthly_limit": None, "rolled_over": 0},
                        {"category_id": 2, "name": "transport", "kind": "spending", "n": 2, "total": 3.5, "monthly_limit": None, "rolled_over": 0}],
     }
@@ -284,7 +284,7 @@ def test_income_crud(client):
     response = client.post("/api/incomes", json=INCOME)
     assert response.status_code == 201
     assert response.json() == {"id": 1, "title": "Salary", "amount": 2500, "received_on": "2026-11-01",
-                               "currency": "USD", "iqd_per_usd": 1500.0}
+                               "currency": "USD", "iqd_per_usd": 1500.0, "salary": False}
     assert client.put("/api/incomes/1", json={**INCOME, "amount": 2600}).json()["amount"] == 2600
     assert client.get("/api/incomes/1").json()["amount"] == 2600
     assert client.delete("/api/incomes/1").status_code == 204

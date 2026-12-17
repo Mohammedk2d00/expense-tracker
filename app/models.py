@@ -64,6 +64,8 @@ class MonthlyReport(BaseModel):
     prev_total: float      # spent the month before, for "vs last month"
     income: float
     put_aside: float       # moved into savings categories
+    start: date            # the month runs from payday (see app/cycles.py) ...
+    end: date              # ... to this day (the day before the next payday; expected if it hasn't come yet)
     carried: float         # left over from all earlier months (negative = more went out than came in)
     left: float            # carried + income - spent - put aside; negative means more went out than came in
     categories: list[CategoryTotal]
@@ -74,6 +76,7 @@ class IncomeIn(BaseModel):
     amount: Decimal = Field(gt=0, lt=10**12, allow_inf_nan=False)
     received_on: date
     currency: Currency | None = None
+    salary: bool = False  # starts a new month (cycle) on the day it arrives
 
 
 class IncomeOut(BaseModel):
@@ -83,6 +86,7 @@ class IncomeOut(BaseModel):
     received_on: date
     currency: Currency
     iqd_per_usd: float
+    salary: bool
 
 
 CategoryKind = Literal["spending", "savings"]
@@ -143,6 +147,7 @@ class RecurringIn(BaseModel):
     category_id: int | None = None         # needed for expenses, ignored for income
     day: int = Field(ge=1, le=31)          # day of the month it is due; 31 = the last day of shorter months
     next_month: str = Field(pattern=MONTH) # the first month still to add (YYYY-MM)
+    salary: bool = False                   # income only: each entry it adds starts a new month
 
 
 class RecurringOut(BaseModel):
@@ -156,6 +161,7 @@ class RecurringOut(BaseModel):
     day: int
     next_month: str
     next_due: date  # the date the next entry is due
+    salary: bool
 
 
 # add the entry for "month" (the one shown as due); amount and date may differ from the usual ones

@@ -16,7 +16,15 @@ export type Expense = {
   paid_from_name: string | null
 }
 export type ExpenseInput = Omit<Expense, 'id' | 'category' | 'iqd_per_usd' | 'paid_from_name'>
-export type Income = { id: number; title: string; amount: number; received_on: string; currency: Currency; iqd_per_usd: number }
+export type Income = {
+  id: number
+  title: string
+  amount: number
+  received_on: string
+  currency: Currency
+  iqd_per_usd: number
+  salary: boolean // starts a new month (cycle) on the day it arrives
+}
 export type IncomeInput = Omit<Income, 'id' | 'iqd_per_usd'>
 export type CategoryKind = 'spending' | 'savings'
 export type Category = { id: number; name: string; kind: CategoryKind }
@@ -35,6 +43,8 @@ export type MonthlyReport = {
   month: string
   prev_month: string
   next_month: string
+  start: string // the month runs from payday (YYYY-MM-DD) ...
+  end: string // ... to the day before the next one (expected if it hasn't come yet)
   currency: Currency
   iqd_per_usd: number
   total: number // spent
@@ -74,6 +84,7 @@ export type Recurring = {
   day: number // 31 = the last day of shorter months
   next_month: string // YYYY-MM
   next_due: string // YYYY-MM-DD
+  salary: boolean // income only: each entry it adds starts a new month
 }
 export type RecurringInput = Omit<Recurring, 'id' | 'category' | 'next_due'>
 // every amount in the person's main currency: expected income - assigned to budgets = left to assign
@@ -200,9 +211,10 @@ export const api = {
   setCurrency: (main_currency: Currency, rate_override: number | null) =>
     request<CurrencySettings>('PUT', '/currency', { main_currency, rate_override }),
 
-  trend: (month: string, months = 6) => request<Trend>('GET', `/reports/trend?month=${month}&months=${months}`),
+  // month left out = the current one (the server knows when the last payday was)
+  trend: (month?: string, months = 6) => request<Trend>('GET', `/reports/trend?${month ? `month=${month}&` : ''}months=${months}`),
 
-  alerts: (month: string) => request<{ currency: Currency; alerts: Alert[] }>('GET', `/reports/alerts?month=${month}`),
+  alerts: (month?: string) => request<{ currency: Currency; alerts: Alert[] }>('GET', `/reports/alerts${month ? `?month=${month}` : ''}`),
 
   monthlyReport: (month?: string) =>
     request<MonthlyReport>('GET', `/reports/monthly${month ? `?month=${month}` : ''}`),
@@ -274,6 +286,7 @@ export type Entry = {
   category?: string
   paid_from?: number | null
   paid_from_name?: string | null
+  salary?: boolean
   pending?: boolean // added offline, not sent yet
 }
 export type EntryInput = {
@@ -283,6 +296,7 @@ export type EntryInput = {
   currency: Currency
   category_id?: number
   paid_from?: number | null
+  salary?: boolean
 }
 
 export const fromExpense = (e: Expense): Entry => ({
@@ -291,10 +305,15 @@ export const fromExpense = (e: Expense): Entry => ({
 })
 export const fromIncome = (i: Income): Entry => ({
   kind: 'income', id: i.id, title: i.title, amount: i.amount, date: i.received_on, currency: i.currency, rate: i.iqd_per_usd,
+  salary: i.salary,
 })
 
 export const toExpenseInput = (x: EntryInput): ExpenseInput => ({
   title: x.title, price: x.amount, spent_on: x.date, currency: x.currency, category_id: x.category_id!, paid_from: x.paid_from ?? null,
+})
+
+export const toIncomeInput = (x: EntryInput): IncomeInput => ({
+  title: x.title, amount: x.amount, received_on: x.date, currency: x.currency, salary: x.salary ?? false,
 })
 
 export const entryApi = {
@@ -308,9 +327,8 @@ export const entryApi = {
   income: {
     list: async (f: Filters) => (await api.listIncomes(f)).map(fromIncome),
     summary: api.incomeSummary,
-    create: (x: EntryInput) => api.createIncome({ title: x.title, amount: x.amount, received_on: x.date, currency: x.currency }),
-    update: (id: number, x: EntryInput) =>
-      api.updateIncome(id, { title: x.title, amount: x.amount, received_on: x.date, currency: x.currency }),
+    create: (x: EntryInput) => api.createIncome(toIncomeInput(x)),
+    update: (id: number, x: EntryInput) => api.updateIncome(id, toIncomeInput(x)),
     remove: api.deleteIncome,
   },
 }
@@ -355,7 +373,9 @@ export function shiftMonth(month: string, n: number): string {
 }
 
 // first and last day of a month as filter values ("-31" is fine: dates compare as text)
-export const monthRange = (month: string) => ({ from: `${month}-01`, to: `${month}-31` })
+// "Dec 16 – Jan 15": a month that runs from payday to payday
+export const cycleLabel = (start: string, end: string) =>
+  [start, end].map((d) => new Date(`${d}T00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })).join(' – ')
 
 // the same category always gets the same colour, in the list, the donut and the budgets
 const PALETTE = ['#c6f432', '#7dd3fc', '#c084fc', '#fb923c', '#f472b6', '#facc15', '#34d399', '#818cf8', '#f87171', '#a3a3a3']

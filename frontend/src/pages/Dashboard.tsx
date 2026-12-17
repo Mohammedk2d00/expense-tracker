@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Bar, Doughnut } from 'react-chartjs-2'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
-  api, categoryColor, fromExpense, rateLabel, fromIncome, money, monthLabel, monthRange, shiftMonth, today, type Currency,
+  api, categoryColor, cycleLabel, fromExpense, rateLabel, fromIncome, money, monthLabel, shiftMonth, type Currency,
   type MonthlyReport,
 } from '../api.ts'
 import { barAnimation, donutAnimation } from '../charts.ts'
@@ -16,7 +16,8 @@ import { useLoad } from '../useLoad.ts'
 const pct = (n: number) => `${Math.abs(n).toFixed(0)}%`
 
 export default function Dashboard() {
-  const month = useSearchParams()[0].get('month') ?? today().slice(0, 7)
+  // no ?month= : the current month, which only the server knows (it starts on payday, not on the 1st)
+  const month = useSearchParams()[0].get('month') ?? undefined
   const report = useLoad(() => api.monthlyReport(month), [month])
   const [added, setAdded] = useState(0) // bumped when a due item is added, so every card below reloads
 
@@ -25,16 +26,19 @@ export default function Dashboard() {
   return <MonthView key={added} month={month} r={report.data} onChange={() => { report.reload(); setAdded((n) => n + 1) }} />
 }
 
-function MonthView({ month, r, onChange }: { month: string; r?: MonthlyReport; onChange: () => void }) {
+function MonthView({ month, r, onChange }: { month?: string; r?: MonthlyReport; onChange: () => void }) {
   const cur = useMe().main_currency
+  const shown = r?.month ?? month
   return (
     <div className="stack">
       <div className="page-head">
         <div>
-          <p className="muted small" style={{ margin: 0 }}>Overview · in {cur}{r && ` · 1 USD = ${rateLabel(r.iqd_per_usd)} IQD`}</p>
-          <h1>{monthLabel(month)}</h1>
+          <p className="muted small" style={{ margin: 0 }}>
+            {r ? cycleLabel(r.start, r.end) : 'Overview'} · in {cur}{r && ` · 1 USD = ${rateLabel(r.iqd_per_usd)} IQD`}
+          </p>
+          <h1>{shown ? monthLabel(shown) : '…'}</h1>
         </div>
-        <MonthSwitch month={month} prev={shiftMonth(month, -1)} next={shiftMonth(month, 1)} to="/" />
+        {shown && <MonthSwitch month={shown} prev={shiftMonth(shown, -1)} next={shiftMonth(shown, 1)} to="/" />}
       </div>
 
       {r ? <Stats r={r} /> : <Loading lines={2} />}
@@ -72,7 +76,7 @@ function MonthView({ month, r, onChange }: { month: string; r?: MonthlyReport; o
               <Link to="/income" className="muted">Income</Link>
             </div>
           </div>
-          <Recent month={month} />
+          {r ? <Recent start={r.start} end={r.end} /> : <Loading />}
         </section>
       </div>
     </div>
@@ -160,7 +164,7 @@ function BudgetsSummary({ r }: { r: MonthlyReport }) {
 }
 
 // spending alerts for the month shown; hidden when there is nothing to say
-function HeadsUp({ month }: { month: string }) {
+function HeadsUp({ month }: { month?: string }) {
   const result = useLoad(() => api.alerts(month), [month])
   if (!result.data || result.data.alerts.length === 0) return null
   const cur = result.data.currency
@@ -257,8 +261,7 @@ function SpendingDonut({ r }: { r: MonthlyReport }) {
   )
 }
 
-function SixMonths({ month, currency }: { month: string; currency: Currency }) {
-  const months = [-5, -4, -3, -2, -1, 0].map((n) => shiftMonth(month, n))
+function SixMonths({ month, currency }: { month?: string; currency: Currency }) {
   const trend = useLoad(() => api.trend(month), [month, currency]) // one request for all 6 months
   if (trend.error) return <p role="alert" className="error">{trend.error}</p>
   if (!trend.data) return <div className="bar-chart"><Loading lines={4} /></div>
@@ -267,7 +270,7 @@ function SixMonths({ month, currency }: { month: string; currency: Currency }) {
     <div className="bar-chart">
       <Bar
         data={{
-          labels: months.map((m) => monthLabel(m, 'short')),
+          labels: points.map((x) => monthLabel(x.month, 'short')),
           datasets: [
             { label: 'Income', data: points.map((x) => x.income), backgroundColor: '#c6f432', borderRadius: 6 },
             { label: 'Spent', data: points.map((x) => x.spent), backgroundColor: '#3a413c', borderRadius: 6 },
@@ -284,15 +287,16 @@ function SixMonths({ month, currency }: { month: string; currency: Currency }) {
   )
 }
 
-function Recent({ month }: { month: string }) {
-  const range = monthRange(month)
+// waits for the report: the month's first and last day depend on payday
+function Recent({ start, end }: { start: string; end: string }) {
+  const range = { from: start, to: end }
   const entries = useLoad(async () => {
     const [expenses, incomes] = await Promise.all([api.listExpenses({ ...range, limit: 6 }), api.listIncomes({ ...range, limit: 6 })])
     return [...expenses.map(fromExpense), ...incomes.map(fromIncome)]
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, 6)
-  }, [month])
-  const pending = usePending().filter((p) => p.input.date.startsWith(month)).map(toEntry)
+  }, [start, end])
+  const pending = usePending().filter((p) => p.input.date >= start && p.input.date <= end).map(toEntry)
   const shown = [...pending, ...(entries.data ?? [])].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6)
   if (entries.error && !pending.length) return <p role="alert" className="error">{entries.error}</p>
   if (!entries.data && !pending.length) return <Loading />

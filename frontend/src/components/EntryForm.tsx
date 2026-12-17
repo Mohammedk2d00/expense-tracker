@@ -18,6 +18,7 @@ export default function EntryForm({ categories, initial, submitLabel, onSubmit }
   const [date, setDate] = useState(initial?.date ?? today())
   const [categoryId, setCategoryId] = useState(initial?.category_id ? String(initial.category_id) : '')
   const [currency, setCurrency] = useState<Currency>(initial?.currency ?? main_currency)
+  const [salary, setSalary] = useState(initial?.salary ?? false)
   const [paidFrom, setPaidFrom] = useState(initial?.paid_from ? String(initial.paid_from) : '')
   const savings = categories?.filter((c) => c.kind === 'savings') ?? []
   // only spending can be paid from savings (the server checks this too)
@@ -35,7 +36,7 @@ export default function EntryForm({ categories, initial, submitLabel, onSubmit }
         amount: Number(amount),
         date,
         currency,
-        ...(categories ? { category_id: Number(categoryId), paid_from: canPayFromSavings && paidFrom ? Number(paidFrom) : null } : {}),
+        ...(categories ? { category_id: Number(categoryId), paid_from: canPayFromSavings && paidFrom ? Number(paidFrom) : null } : { salary }),
       })
     } catch (err) {
       setError((err as Error).message)
@@ -71,6 +72,12 @@ export default function EntryForm({ categories, initial, submitLabel, onSubmit }
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
           </select>
+        </label>
+      )}
+      {!categories && (
+        <label className="row small">
+          <input type="checkbox" checked={salary} onChange={(e) => setSalary(e.target.checked)} />
+          Salary: a new month starts on this day
         </label>
       )}
       {canPayFromSavings && (

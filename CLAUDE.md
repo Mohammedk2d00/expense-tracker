@@ -30,6 +30,9 @@ Changed 2026-11-28: **finishing fast is the goal; learning is no longer a goal.*
   Auth = `Authorization: Bearer <key>` (key made on Settings with a fresh 2FA code, only its hash stored in
   `connector_keys`), not the cookie; exempt from the Origin check (no cookie involved). Tools reuse the router
   functions with the key owner's user row. Started in `main.py`'s lifespan (tests: `with client:`).
+- `app/cycles.py`: a "month" runs from payday to payday (an income with `is_salary` starts it; a month without one
+  yet is expected on the last salary's day of the month; before any salary, the 1st). Month keys stay `YYYY-MM`.
+  Every report, rollover and alert gets its date ranges from `Cycles`, never from `f"{month}-01"`.
 - `auth.py`: password hashing (scrypt), TOTP 2FA, sessions, lockout, audit log. `manage.py`: account CLI.
 - `rates.py`: live USD->IQD rate (Frankfurter/CBI, fallback open.er-api.com; cached 1 h in `exchange_rate`), `convert`.
   Currencies: every expense/income has `currency` (USD|IQD) and `iqd_per_usd` = the rate on the day it was saved

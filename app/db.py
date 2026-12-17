@@ -201,6 +201,11 @@ MIGRATIONS = [
     # carried_minor = what had already carried into that month (kept when the limit changes), in the budget's currency.
     "ALTER TABLE budgets ADD COLUMN rollover_since TEXT",
     "ALTER TABLE budgets ADD COLUMN carried_minor INTEGER NOT NULL DEFAULT 0",
+    # 68-70: the month starts on payday. An income marked as salary starts a new cycle (app/cycles.py); a repeating
+    # income marked as salary passes the mark on to the entries it adds.
+    "ALTER TABLE incomes ADD COLUMN is_salary INTEGER NOT NULL DEFAULT 0 CHECK (is_salary IN (0, 1))",
+    "ALTER TABLE recurring ADD COLUMN is_salary INTEGER NOT NULL DEFAULT 0 CHECK (is_salary IN (0, 1))",
+    "CREATE INDEX idx_incomes_salary ON incomes(user_id, is_salary, received_on)",
 ]
 
 # in a function so tests can run the migrations again on a fresh test database.

@@ -3,7 +3,7 @@
 // device: only the person's name/currency and category names, so the app and the add form open while offline.
 import { useSyncExternalStore } from 'react'
 import {
-  api, ApiError, convert, OfflineError, toExpenseInput, type Category, type Entry, type EntryInput, type Me, type MonthlyReport,
+  api, ApiError, convert, OfflineError, toExpenseInput, toIncomeInput, type Category, type Entry, type EntryInput, type Me, type MonthlyReport,
 } from './api.ts'
 
 export type Pending = {
@@ -78,7 +78,7 @@ export async function flush(onDropped: (p: Pending, reason: string) => void): Pr
         if (p.kind === 'expense') {
           await api.createExpense(toExpenseInput(x))
         } else {
-          await api.createIncome({ title: x.title, amount: x.amount, received_on: x.date, currency: x.currency })
+          await api.createIncome(toIncomeInput(x))
         }
         sent++
       } catch (err) {
@@ -105,10 +105,11 @@ export function withPending(r: MonthlyReport, pending: Pending[]): MonthlyReport
   let income = 0, spent = 0, aside = 0, carried = 0
   for (const p of pending) {
     const amount = convert(p.input.amount, p.input.currency, r.currency, r.iqd_per_usd)
-    const month = p.input.date.slice(0, 7)
+    // shortcut: a salary added offline doesn't move the month's start until it syncs; fine for a few hours offline
+    const day = p.input.date
     const fromSavings = p.input.paid_from != null // spending, but that money left Left when it was put aside
-    if (month < r.month) carried += p.kind === 'income' ? amount : fromSavings ? 0 : -amount
-    else if (month > r.month) continue
+    if (day < r.start) carried += p.kind === 'income' ? amount : fromSavings ? 0 : -amount
+    else if (day > r.end) continue
     else if (p.kind === 'income') income += amount
     else if (p.savings) aside += amount
     else {

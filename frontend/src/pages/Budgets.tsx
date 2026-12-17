@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  api, categoryColor, CURRENCIES, money, monthLabel, type Budget, type CategoryKind, type CategoryTotal, type Currency, type Plan,
+  api, categoryColor, CURRENCIES, cycleLabel, money, monthLabel, type Budget, type CategoryKind, type CategoryTotal, type Currency, type Plan,
 } from '../api.ts'
 import { Loading, Money, Progress, Segmented, useToast } from '../components/ui.tsx'
 import { useLoad } from '../useLoad.ts'
@@ -22,7 +22,9 @@ export default function Budgets() {
     <div className="stack">
       <div className="page-head">
         <div>
-          <p className="muted small" style={{ margin: 0 }}>{monthLabel(report.data.month)}</p>
+          <p className="muted small" style={{ margin: 0 }}>
+            {monthLabel(report.data.month)} · {cycleLabel(report.data.start, report.data.end)}
+          </p>
           <h1>Budgets</h1>
         </div>
       </div>

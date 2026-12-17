@@ -41,7 +41,7 @@ def income_where(user_id, filters, income_id=None):
 
 def query_incomes(conn, user_id, filters, income_id=None, limit=None):
     where, params = income_where(user_id, filters, income_id)
-    sql = f"""SELECT id, title, received_on, currency, iqd_per_usd,
+    sql = f"""SELECT id, title, received_on, currency, iqd_per_usd, is_salary AS salary,
                      {MAJOR.format(a="amount_minor", cur="currency")} AS amount
               FROM incomes WHERE {where} ORDER BY received_on DESC, id DESC"""
     if limit is not None:
@@ -86,19 +86,20 @@ def api_get_income(user: CurrentUser, income_id: int):
         return get_income_or_404(conn, user["id"], income_id)
 
 
-def insert_income(conn, user, title, amount_minor, received_on: date, currency):
+def insert_income(conn, user, title, amount_minor, received_on: date, currency, salary=False):
     """Saves one income with today's rate (no commit)."""
-    return conn.execute("""INSERT INTO incomes (title, amount_minor, received_on, user_id, currency, iqd_per_usd)
-                           VALUES (?, ?, ?, ?, ?, ?)""",
+    return conn.execute("""INSERT INTO incomes (title, amount_minor, received_on, user_id, currency, iqd_per_usd, is_salary)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
                         (title, amount_minor, received_on.isoformat(), user["id"], currency,
-                         rates.effective_rate(conn, user))).lastrowid
+                         rates.effective_rate(conn, user), int(salary))).lastrowid
 
 
 @router.post("/api/incomes", response_model=IncomeOut, status_code=201)
 def api_create_income(user: CurrentUser, income: IncomeIn):
     with closing(get_conn()) as conn:
         currency = income.currency or user["main_currency"]
-        income_id = insert_income(conn, user, income.title, minor_or_422(income.amount, currency), income.received_on, currency)
+        income_id = insert_income(conn, user, income.title, minor_or_422(income.amount, currency), income.received_on, currency,
+                                  income.salary)
         conn.commit()
         return get_income_or_404(conn, user["id"], income_id)
 
@@ -110,10 +111,10 @@ def api_update_income(user: CurrentUser, income_id: int, income: IncomeIn):
         if existing is None:
             raise HTTPException(status_code=404, detail="Income not found")
         currency = income.currency or existing["currency"]
-        cursor = conn.execute("""UPDATE incomes SET title = ?, amount_minor = ?, received_on = ?, currency = ?
+        cursor = conn.execute("""UPDATE incomes SET title = ?, amount_minor = ?, received_on = ?, currency = ?, is_salary = ?
                                  WHERE id = ? AND user_id = ?""",
                               (income.title, minor_or_422(income.amount, currency), income.received_on.isoformat(),
-                               currency, income_id, user["id"]))
+                               currency, int(income.salary), income_id, user["id"]))
         conn.commit()
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Income not found")

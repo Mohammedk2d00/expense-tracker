@@ -31,7 +31,7 @@ export default function TransactionList({ entries, onEdit, onDelete, empty = 'No
             <div style={{ minWidth: 0 }}>
               <div className="tx-title">{e.title}</div>
               <div className="muted small">
-                {e.kind === 'income' ? 'Income' : e.category}{e.paid_from_name && ` · from ${e.paid_from_name}`} · {dayLabel(e.date)}
+                {e.kind === 'income' ? (e.salary ? 'Salary' : 'Income') : e.category}{e.paid_from_name && ` · from ${e.paid_from_name}`} · {dayLabel(e.date)}
                 {e.pending && <span className="chip pending-chip">Waiting to sync</span>}
               </div>
             </div>

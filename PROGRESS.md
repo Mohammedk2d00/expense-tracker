@@ -173,3 +173,9 @@ system username path once; scrub with a history rewrite + force push only if the
   counts the new limit from this month. Report: `monthly_limit` includes `rolled_over` (alerts, dashboard and the
   connector use it); the plan still uses the plain limits. 130 tests (`test_rollover.py`). Known flaky old test:
   `test_lockout_is_per_person` fails about 1 run in 10 (2FA time window). Next: 3/3 month cycle starting on payday.
+- **2026-12-17 (Linux):** owner feedback 3/3, the month starts on payday (owner's choice: the day the salary arrives,
+  not a fixed day). `app/cycles.py`; migrations 68-70 (`is_salary` on incomes and repeating items, index). Income and
+  repeating-income forms get a "Salary" checkbox; a repeating salary marks what it adds. Monthly report (+ `start`,
+  `end`), carried, trend, alerts (pace by day of the cycle) and rollover all use cycles. Dashboard asks the server for
+  the current month (no `?month=`) and shows "Dec 16 – Jan 15". Offline queue compares dates with start/end.
+  134 tests (`test_cycles.py`). Owner to do: tick "Salary" on the Dec 16 SALARY income and on the SALARY repeating item.

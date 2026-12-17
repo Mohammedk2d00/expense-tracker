@@ -26,7 +26,9 @@ PATH = "/mcp"
 
 mcp = MCPServer(
     "Expense Tracker",
-    instructions="The person's own expense tracker, read-only. Amounts in reports are in their main currency "
+    instructions="The person's own expense tracker, read-only. A 'month' runs from payday to the day before the "
+                 "next payday (an income marked as salary starts it); reports give its 'start' and 'end' dates, and "
+                 "leaving 'month' out means the current one. Amounts in reports are in their main currency "
                  "(USD or IQD); single entries keep their own currency and the IQD-per-USD rate of the day they were "
                  "saved. 'Savings' categories are money put aside, not spending. An expense with 'paid_from' was paid "
                  "with money put aside earlier in that savings category: it is spending, and it lowers that month's "
