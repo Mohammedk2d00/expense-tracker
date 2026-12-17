@@ -161,3 +161,9 @@ system username path once; scrub with a history rewrite + force push only if the
   /mcp: no-store, not gzipped, exempt from the Origin check (no cookie). Memory = a Claude Project + Claude's own
   memory. 126 tests. Settings card not seen in a browser (Playwright MCP browser missing on this server).
   Owner to do: claude.ai Settings > Privacy: training off; add the connector (URL + Bearer header); make a "CFO" Project.
+- **2026-12-17 (Linux):** owner feedback 1/3, paid from savings: expenses get an optional `paid_from` (a savings
+  category; migration 65). It counts as spending in its own category and is taken back out of that savings category
+  that month (put aside can go negative), so Left drops once; `carried` skips it. Goals keep everything ever put in
+  (owner's choice: Wayfinder is spent in steps). Form: "Paid from" select for spending categories; lists show
+  "from Wayfinder". Offline queue and the Claude connector know it. 128 tests. Next: 2/3 unspent budget rolls over,
+  3/3 month cycle starting on payday (salary 12th-17th).

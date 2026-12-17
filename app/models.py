@@ -26,6 +26,7 @@ class ExpenseIn(BaseModel):
     category_id: int
     spent_on: date                                        # must be a real YYYY-MM-DD date (2026-02-30 fails)
     currency: Currency | None = None                      # left out: the person's main currency
+    paid_from: int | None = None                          # a savings category this was paid from
 
 
 # What the JSON API sends back (F6). Separate from ExpenseIn so old rows never fail the input rules on the way out.
@@ -38,6 +39,8 @@ class ExpenseOut(BaseModel):
     spent_on: date
     currency: Currency
     iqd_per_usd: float  # the rate on the day it was saved
+    paid_from: int | None = None
+    paid_from_name: str | None = None
 
 
 class CategoryTotal(BaseModel):

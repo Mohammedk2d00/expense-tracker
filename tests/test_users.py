@@ -148,6 +148,9 @@ def test_data_is_private_per_person(client):
     assert guest.put(f"/api/expenses/{exp}", json=expense).status_code == 404
     assert guest.delete(f"/api/expenses/{exp}").status_code == 404
     assert guest.post("/api/expenses", json=expense).status_code == 404       # can't file into someone's category
+    owner_fund = client.post("/api/categories", json={"name": "Fund", "kind": "savings"}).json()["id"]
+    guest_cat = guest.get("/api/categories").json()[0]["id"]
+    assert guest.post("/api/expenses", json={**expense, "category_id": guest_cat, "paid_from": owner_fund}).status_code == 404
     assert guest.get(f"/api/incomes/{inc}").status_code == 404
     assert guest.put(f"/api/incomes/{inc}", json={"title": "x", "amount": 1, "received_on": "2026-11-01"}).status_code == 404
     assert guest.delete(f"/api/incomes/{inc}").status_code == 404

@@ -11,7 +11,8 @@ from fastapi import Query
 from fastapi import Response
 
 import rates
-from app.common import Limit, MAJOR, csv_download, plain_amount, minor_or_422, own_category_or_404, pick, sums
+from app.common import (Limit, MAJOR, csv_download, plain_amount, minor_or_422, own_category_or_404,
+                        own_savings_category_or_422, pick, sums)
 from app.db import get_conn
 from app.models import ExpenseIn, ExpenseOut, Summary
 from app.security import CurrentUser
@@ -45,9 +46,10 @@ def expense_where(user_id, filters, expense_id=None):
 
 def query_expenses(conn, user_id, filters, expense_id=None, limit=None):
     where, params = expense_where(user_id, filters, expense_id)
-    sql = f"""SELECT e.id, e.title, e.category_id, e.spent_on, e.currency, e.iqd_per_usd,
-                     {MAJOR.format(a="e.price_minor", cur="e.currency")} AS price, c.name AS category
-              FROM expenses e JOIN categories c ON c.id = e.category_id
+    sql = f"""SELECT e.id, e.title, e.category_id, e.spent_on, e.currency, e.iqd_per_usd, e.paid_from,
+                     {MAJOR.format(a="e.price_minor", cur="e.currency")} AS price, c.name AS category,
+                     pf.name AS paid_from_name
+              FROM expenses e JOIN categories c ON c.id = e.category_id LEFT JOIN categories pf ON pf.id = e.paid_from
               WHERE {where} ORDER BY e.spent_on DESC, e.id DESC"""
     if limit is not None:
         sql += " LIMIT ?"; params.append(limit)
@@ -94,21 +96,31 @@ def api_get_expense(user: CurrentUser, expense_id: int):
         return get_expense_or_404(conn, user["id"], expense_id)
 
 
-def insert_expense(conn, user, title, price_minor, category_id, spent_on: date, currency):
-    """Saves one expense with today's rate (no commit). The category must already be checked as the person's own."""
-    return conn.execute("""INSERT INTO expenses (title, price_minor, category_id, spent_on, user_id, currency, iqd_per_usd)
-                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+def insert_expense(conn, user, title, price_minor, category_id, spent_on: date, currency, paid_from=None):
+    """Saves one expense with today's rate (no commit). The categories must already be checked (check_categories)."""
+    return conn.execute("""INSERT INTO expenses (title, price_minor, category_id, spent_on, user_id, currency, iqd_per_usd,
+                           paid_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                         (title, price_minor, category_id, spent_on.isoformat(), user["id"], currency,
-                         rates.effective_rate(conn, user))).lastrowid
+                         rates.effective_rate(conn, user), paid_from)).lastrowid
+
+
+def check_categories(conn, user_id, expense: ExpenseIn):
+    """The category is the person's own; "paid from" (optional) is one of their savings categories, and only a
+    spending category can be paid from savings (savings to savings would just move money around)."""
+    kind = own_category_or_404(conn, user_id, expense.category_id)
+    if expense.paid_from is not None:
+        own_savings_category_or_422(conn, user_id, expense.paid_from, "Paid from must be a savings category")
+        if kind != "spending":
+            raise HTTPException(status_code=422, detail="Only spending can be paid from savings")
 
 
 @router.post("/api/expenses", response_model=ExpenseOut, status_code=201)
 def api_create_expense(user: CurrentUser, expense: ExpenseIn):
     with closing(get_conn()) as conn:
-        own_category_or_404(conn, user["id"], expense.category_id)
+        check_categories(conn, user["id"], expense)
         currency = expense.currency or user["main_currency"]
         expense_id = insert_expense(conn, user, expense.title, minor_or_422(expense.price, currency), expense.category_id,
-                                    expense.spent_on, currency)
+                                    expense.spent_on, currency, expense.paid_from)
         conn.commit()
         return get_expense_or_404(conn, user["id"], expense_id)
 
@@ -116,16 +128,16 @@ def api_create_expense(user: CurrentUser, expense: ExpenseIn):
 @router.put("/api/expenses/{expense_id}", response_model=ExpenseOut)
 def api_update_expense(user: CurrentUser, expense_id: int, expense: ExpenseIn):
     with closing(get_conn()) as conn:
-        own_category_or_404(conn, user["id"], expense.category_id)
+        check_categories(conn, user["id"], expense)
         existing = conn.execute("SELECT currency FROM expenses WHERE id = ? AND user_id = ?", (expense_id, user["id"])).fetchone()
         if existing is None:
             raise HTTPException(status_code=404, detail="Expense not found")
         currency = expense.currency or existing["currency"]
         # the stored rate stays the one from the day the entry was first saved
         cursor = conn.execute("""UPDATE expenses SET title = ?, price_minor = ?, category_id = ?, spent_on = ?,
-                                 currency = ? WHERE id = ? AND user_id = ?""",
+                                 currency = ?, paid_from = ? WHERE id = ? AND user_id = ?""",
                               (expense.title, minor_or_422(expense.price, currency), expense.category_id,
-                               expense.spent_on.isoformat(), currency, expense_id, user["id"]))
+                               expense.spent_on.isoformat(), currency, expense.paid_from, expense_id, user["id"]))
         conn.commit()
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Expense not found")

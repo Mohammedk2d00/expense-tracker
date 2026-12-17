@@ -12,8 +12,10 @@ export type Expense = {
   spent_on: string // YYYY-MM-DD
   currency: Currency
   iqd_per_usd: number // the rate on the day it was saved
+  paid_from: number | null // a savings category it was paid from (counts as spending, taken back out of savings)
+  paid_from_name: string | null
 }
-export type ExpenseInput = Omit<Expense, 'id' | 'category' | 'iqd_per_usd'>
+export type ExpenseInput = Omit<Expense, 'id' | 'category' | 'iqd_per_usd' | 'paid_from_name'>
 export type Income = { id: number; title: string; amount: number; received_on: string; currency: Currency; iqd_per_usd: number }
 export type IncomeInput = Omit<Income, 'id' | 'iqd_per_usd'>
 export type CategoryKind = 'spending' | 'savings'
@@ -268,26 +270,37 @@ export type Entry = {
   rate: number // IQD per USD on the day it was saved
   category_id?: number
   category?: string
+  paid_from?: number | null
+  paid_from_name?: string | null
   pending?: boolean // added offline, not sent yet
 }
-export type EntryInput = { title: string; amount: number; date: string; currency: Currency; category_id?: number }
+export type EntryInput = {
+  title: string
+  amount: number
+  date: string
+  currency: Currency
+  category_id?: number
+  paid_from?: number | null
+}
 
 export const fromExpense = (e: Expense): Entry => ({
   kind: 'expense', id: e.id, title: e.title, amount: e.price, date: e.spent_on, currency: e.currency, rate: e.iqd_per_usd,
-  category_id: e.category_id, category: e.category,
+  category_id: e.category_id, category: e.category, paid_from: e.paid_from, paid_from_name: e.paid_from_name,
 })
 export const fromIncome = (i: Income): Entry => ({
   kind: 'income', id: i.id, title: i.title, amount: i.amount, date: i.received_on, currency: i.currency, rate: i.iqd_per_usd,
+})
+
+export const toExpenseInput = (x: EntryInput): ExpenseInput => ({
+  title: x.title, price: x.amount, spent_on: x.date, currency: x.currency, category_id: x.category_id!, paid_from: x.paid_from ?? null,
 })
 
 export const entryApi = {
   expense: {
     list: async (f: Filters) => (await api.listExpenses(f)).map(fromExpense),
     summary: api.expenseSummary,
-    create: (x: EntryInput) =>
-      api.createExpense({ title: x.title, price: x.amount, spent_on: x.date, currency: x.currency, category_id: x.category_id! }),
-    update: (id: number, x: EntryInput) =>
-      api.updateExpense(id, { title: x.title, price: x.amount, spent_on: x.date, currency: x.currency, category_id: x.category_id! }),
+    create: (x: EntryInput) => api.createExpense(toExpenseInput(x)),
+    update: (id: number, x: EntryInput) => api.updateExpense(id, toExpenseInput(x)),
     remove: api.deleteExpense,
   },
   income: {

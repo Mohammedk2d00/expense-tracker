@@ -31,7 +31,7 @@ def test_create_and_get(client):
     response = add(client)
     assert response.status_code == 201
     expected = {"id": 1, "title": "Pizza", "price": 12.5, "category_id": 1, "category": "food", "spent_on": "2026-11-20",
-                "currency": "USD", "iqd_per_usd": 1500.0}
+                "currency": "USD", "iqd_per_usd": 1500.0, "paid_from": None, "paid_from_name": None}
     assert response.json() == expected
     assert client.get("/api/expenses/1").json() == expected
 

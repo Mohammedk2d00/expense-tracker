@@ -27,16 +27,20 @@ def monthly_report(month, user):
     with closing(get_conn()) as conn:
         rate_now = rates.effective_rate(conn, user)
         # every category with spending this month or a budget; a date range (not LIKE '2026-11%') so the index is used
+        # w = paid from savings this month: taken back out of that savings category
         rows = conn.execute(f"""
-            SELECT c.id AS category_id, c.name, c.kind, COALESCE(s.n, 0) AS n, s.usd, s.iqd,
+            SELECT c.id AS category_id, c.name, c.kind, COALESCE(s.n, 0) AS n, s.usd, s.iqd, w.usd AS out_usd, w.iqd AS out_iqd,
                    b.limit_minor, b.currency AS budget_currency
             FROM categories c
             LEFT JOIN (SELECT e.category_id, COUNT(*) AS n, {sums("e", "e.price_minor")} FROM expenses e
                        WHERE e.user_id = ? AND e.spent_on >= ? AND e.spent_on < ? GROUP BY e.category_id) s
                    ON s.category_id = c.id
+            LEFT JOIN (SELECT e.paid_from, {sums("e", "e.price_minor")} FROM expenses e
+                       WHERE e.user_id = ? AND e.paid_from IS NOT NULL AND e.spent_on >= ? AND e.spent_on < ?
+                       GROUP BY e.paid_from) w ON w.paid_from = c.id
             LEFT JOIN budgets b ON b.category_id = c.id
-            WHERE c.user_id = ? AND (s.n IS NOT NULL OR b.limit_minor IS NOT NULL)""",
-            (uid, f"{month}-01", f"{next_month}-01", uid)).fetchall()
+            WHERE c.user_id = ? AND (s.n IS NOT NULL OR w.paid_from IS NOT NULL OR b.limit_minor IS NOT NULL)""",
+            (uid, f"{month}-01", f"{next_month}-01", uid, f"{month}-01", f"{next_month}-01", uid)).fetchall()
         prev = conn.execute(f"""SELECT {sums("e", "e.price_minor")} FROM expenses e JOIN categories c ON c.id = e.category_id
                                 WHERE e.user_id = ? AND c.kind = 'spending' AND e.spent_on >= ? AND e.spent_on < ?""",
                             (uid, f"{prev_month}-01", f"{month}-01")).fetchone()
@@ -46,11 +50,13 @@ def monthly_report(month, user):
         # everything left over from earlier months (income - every expense, spending and savings) carries into this one
         income_before = conn.execute(f"SELECT {sums('i', 'i.amount_minor')} FROM incomes i WHERE i.user_id = ? AND i.received_on < ?",
                                      (uid, f"{month}-01")).fetchone()
-        out_before = conn.execute(f"SELECT {sums('e', 'e.price_minor')} FROM expenses e WHERE e.user_id = ? AND e.spent_on < ?",
+        # paid from savings: that money already left when it was put aside, so it doesn't go out twice
+        out_before = conn.execute(f"""SELECT {sums('e', 'e.price_minor')} FROM expenses e
+                                      WHERE e.user_id = ? AND e.spent_on < ? AND e.paid_from IS NULL""",
                                   (uid, f"{month}-01")).fetchone()
     categories = sorted(({
         "category_id": r["category_id"], "name": r["name"], "kind": r["kind"], "n": r["n"],
-        "total": pick(r, main),
+        "total": rates.round_money(pick(r, main) - pick({"usd": r["out_usd"], "iqd": r["out_iqd"]}, main), main),
         "monthly_limit": None if r["limit_minor"] is None else rates.round_money(rates.convert(
             rates.to_major(r["limit_minor"], r["budget_currency"]), r["budget_currency"], main, rate_now), main),
     } for r in rows), key=lambda c: (-c["total"], c["name"].lower()))

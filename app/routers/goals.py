@@ -8,7 +8,7 @@ from fastapi import APIRouter
 from fastapi import HTTPException
 from fastapi import Response
 
-from app.common import AS_IQD, AS_USD, MAJOR, minor_or_422, pick
+from app.common import AS_IQD, AS_USD, MAJOR, minor_or_422, own_savings_category_or_422, pick
 from app.db import get_conn
 from app.models import GoalIn, GoalOut
 from app.security import CurrentUser
@@ -28,14 +28,6 @@ GOALS_SQL = f"""SELECT g.id, g.name, {MAJOR.format(a="g.target_minor", cur="g.cu
 def goal_out(row):
     return {**{k: row[k] for k in ("id", "name", "target", "currency", "category_id", "category", "created_at")},
             "saved": pick(row, row["currency"])}
-
-
-def own_savings_category_or_422(conn, user_id, category_id):
-    row = conn.execute("SELECT kind FROM categories WHERE id = ? AND user_id = ?", (category_id, user_id)).fetchone()
-    if row is None:
-        raise HTTPException(status_code=404, detail="Category not found")
-    if row["kind"] != "savings":
-        raise HTTPException(status_code=422, detail="A goal needs a savings category")
 
 
 @router.get("/api/goals", response_model=list[GoalOut])

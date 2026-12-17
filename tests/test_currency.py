@@ -244,3 +244,38 @@ def test_stale_rate_is_refreshed_without_making_the_request_wait(anon, monkeypat
         assert time.monotonic() - started < 0.3
         rates._refresher.join()                                   # the background refresh finishes
         assert rates.live_rate(conn) == {"rate": 1510.0, "source": "new", "as_of": "2026-11-29"}
+
+
+# --- paid from savings: the money left Left once, when it was put aside ---
+
+def pay_from(c, cid, savings, price, day="2026-11-20"):
+    return c.post("/api/expenses", json={"title": "part", "price": price, "category_id": cid, "spent_on": day,
+                                         "currency": "USD", "paid_from": savings})
+
+
+def test_paid_from_savings_counts_once(client):
+    parts, fund = cat(client, "Wayfinder spending"), cat(client, "Wayfinder", "savings")
+    client.post("/api/goals", json={"name": "Wayfinder", "target": 5000, "currency": "USD", "category_id": fund})
+    earn(client, 1000, "USD")
+    spend(client, fund, 400, "USD")                                  # put $400 aside
+    r = report(client)
+    assert (r["put_aside"], r["left"]) == (400, 600)
+    assert pay_from(client, parts, fund, 300).status_code == 201     # then spend $300 of it
+    r = report(client)
+    assert (r["total"], r["put_aside"], r["left"]) == (300, 100, 600)  # spending up, savings down, Left unchanged
+    assert {c["name"]: c["total"] for c in r["categories"]} == {"Wayfinder spending": 300, "Wayfinder": 100}
+    assert client.get("/api/goals").json()[0]["saved"] == 400        # the goal keeps everything ever put in
+    # next month starts from the same Left: the $300 isn't taken twice
+    assert client.get("/api/reports/monthly?month=2026-12").json()["carried"] == 600
+
+
+def test_paid_from_must_be_own_savings(client):
+    food, other_food, fund = cat(client, "Food"), cat(client, "Snacks"), cat(client, "Fund", "savings")
+    assert pay_from(client, food, other_food, 5).status_code == 422  # not a savings category
+    assert pay_from(client, fund, fund, 5).status_code == 422        # savings can't be paid from savings
+    assert pay_from(client, food, 999, 5).status_code == 404         # not one of this person's categories
+    e = pay_from(client, food, fund, 5).json()
+    assert (e["paid_from"], e["paid_from_name"]) == (fund, "Fund")
+    edited = client.put(f"/api/expenses/{e['id']}", json={"title": "part", "price": 5, "category_id": food,
+                                                           "spent_on": "2026-11-20", "paid_from": None}).json()
+    assert edited["paid_from"] is None                               # editing can turn it off again

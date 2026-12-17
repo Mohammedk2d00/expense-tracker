@@ -194,6 +194,9 @@ MIGRATIONS = [
     created_at INTEGER NOT NULL,
     last_used INTEGER)
     """,
+    # 65: "paid from savings": a purchase paid with money put aside earlier in a savings category. It counts as
+    # spending in its own category and takes that much back out of the savings category, so Left drops only once.
+    "ALTER TABLE expenses ADD COLUMN paid_from INTEGER REFERENCES categories(id)",
 ]
 
 # in a function so tests can run the migrations again on a fresh test database.

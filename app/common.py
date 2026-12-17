@@ -49,8 +49,16 @@ def pick(row, currency):
 
 # a category id from the request must be one of this person's own categories
 def own_category_or_404(conn, user_id, category_id):
-    if conn.execute("SELECT 1 FROM categories WHERE id = ? AND user_id = ?", (category_id, user_id)).fetchone() is None:
+    """Returns its kind ('spending' or 'savings')."""
+    row = conn.execute("SELECT kind FROM categories WHERE id = ? AND user_id = ?", (category_id, user_id)).fetchone()
+    if row is None:
         raise HTTPException(status_code=404, detail="Category not found")
+    return row["kind"]
+
+
+def own_savings_category_or_422(conn, user_id, category_id, detail="A goal needs a savings category"):
+    if own_category_or_404(conn, user_id, category_id) != "savings":
+        raise HTTPException(status_code=422, detail=detail)
 
 
 # newest first; limit = how many to show (the page asks for 50, then "Load more" asks for 100, ...)

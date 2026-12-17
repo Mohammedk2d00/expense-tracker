@@ -3,7 +3,7 @@
 // device: only the person's name/currency and category names, so the app and the add form open while offline.
 import { useSyncExternalStore } from 'react'
 import {
-  api, ApiError, convert, OfflineError, type Category, type Entry, type EntryInput, type Me, type MonthlyReport,
+  api, ApiError, convert, OfflineError, toExpenseInput, type Category, type Entry, type EntryInput, type Me, type MonthlyReport,
 } from './api.ts'
 
 export type Pending = {
@@ -12,6 +12,7 @@ export type Pending = {
   tempId: number
   category?: string // name, for the list
   savings?: boolean // a savings category: counts as put aside, not spent
+  paidFromName?: string
 }
 type Basics = { me: Me; categories: Category[] }
 
@@ -39,7 +40,10 @@ export const usePending = () =>
 
 export function queue(kind: Pending['kind'], input: EntryInput, categories: Category[] = []) {
   const category = categories.find((c) => c.id === input.category_id)
-  items = [...items, { kind, input, tempId: Date.now(), category: category?.name, savings: category?.kind === 'savings' }]
+  const paidFrom = categories.find((c) => c.id === input.paid_from)
+  items = [...items, {
+    kind, input, tempId: Date.now(), category: category?.name, savings: category?.kind === 'savings', paidFromName: paidFrom?.name,
+  }]
   save()
 }
 
@@ -72,7 +76,7 @@ export async function flush(onDropped: (p: Pending, reason: string) => void): Pr
       const x = p.input
       try {
         if (p.kind === 'expense') {
-          await api.createExpense({ title: x.title, price: x.amount, spent_on: x.date, currency: x.currency, category_id: x.category_id! })
+          await api.createExpense(toExpenseInput(x))
         } else {
           await api.createIncome({ title: x.title, amount: x.amount, received_on: x.date, currency: x.currency })
         }
@@ -92,7 +96,8 @@ export async function flush(onDropped: (p: Pending, reason: string) => void): Pr
 
 export const toEntry = (p: Pending): Entry => ({
   kind: p.kind, id: -p.tempId, title: p.input.title, amount: p.input.amount, date: p.input.date,
-  currency: p.input.currency, rate: 0, category_id: p.input.category_id, category: p.category, pending: true,
+  currency: p.input.currency, rate: 0, category_id: p.input.category_id, category: p.category,
+  paid_from: p.input.paid_from, paid_from_name: p.paidFromName, pending: true,
 })
 
 // the monthly report as if the queued entries were already saved (amounts at the report's rate)
@@ -101,11 +106,15 @@ export function withPending(r: MonthlyReport, pending: Pending[]): MonthlyReport
   for (const p of pending) {
     const amount = convert(p.input.amount, p.input.currency, r.currency, r.iqd_per_usd)
     const month = p.input.date.slice(0, 7)
-    if (month < r.month) carried += p.kind === 'income' ? amount : -amount
+    const fromSavings = p.input.paid_from != null // spending, but that money left Left when it was put aside
+    if (month < r.month) carried += p.kind === 'income' ? amount : fromSavings ? 0 : -amount
     else if (month > r.month) continue
     else if (p.kind === 'income') income += amount
     else if (p.savings) aside += amount
-    else spent += amount
+    else {
+      spent += amount
+      if (fromSavings) aside -= amount
+    }
   }
   return {
     ...r, income: r.income + income, total: r.total + spent, put_aside: r.put_aside + aside, carried: r.carried + carried,

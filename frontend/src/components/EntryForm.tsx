@@ -18,6 +18,10 @@ export default function EntryForm({ categories, initial, submitLabel, onSubmit }
   const [date, setDate] = useState(initial?.date ?? today())
   const [categoryId, setCategoryId] = useState(initial?.category_id ? String(initial.category_id) : '')
   const [currency, setCurrency] = useState<Currency>(initial?.currency ?? main_currency)
+  const [paidFrom, setPaidFrom] = useState(initial?.paid_from ? String(initial.paid_from) : '')
+  const savings = categories?.filter((c) => c.kind === 'savings') ?? []
+  // only spending can be paid from savings (the server checks this too)
+  const canPayFromSavings = savings.length > 0 && categories?.find((c) => String(c.id) === categoryId)?.kind === 'spending'
   const [error, setError] = useState<string>()
   const [saving, setSaving] = useState(false)
 
@@ -31,7 +35,7 @@ export default function EntryForm({ categories, initial, submitLabel, onSubmit }
         amount: Number(amount),
         date,
         currency,
-        ...(categories ? { category_id: Number(categoryId) } : {}),
+        ...(categories ? { category_id: Number(categoryId), paid_from: canPayFromSavings && paidFrom ? Number(paidFrom) : null } : {}),
       })
     } catch (err) {
       setError((err as Error).message)
@@ -67,6 +71,18 @@ export default function EntryForm({ categories, initial, submitLabel, onSubmit }
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
           </select>
+        </label>
+      )}
+      {canPayFromSavings && (
+        <label className="field">
+          Paid from
+          <select value={paidFrom} onChange={(e) => setPaidFrom(e.target.value)}>
+            <option value="">Not from savings</option>
+            {savings.map((c) => (
+              <option key={c.id} value={c.id}>{c.name} savings</option>
+            ))}
+          </select>
+          <span className="muted small">Money you put aside earlier: Left doesn't go down again.</span>
         </label>
       )}
       {error && <p role="alert" className="error small">{error}</p>}
