@@ -26,7 +26,7 @@ def client_info(request: Request):
 
 def set_session_cookie(response: Response, token: str):
     # HttpOnly: page scripts can't read it. Secure: HTTPS only. SameSite=Strict: never sent from other sites' pages.
-    response.set_cookie(SESSION_COOKIE, token, max_age=auth.SESSION_MAX, path=f"{BASE_PATH}/",
+    response.set_cookie(SESSION_COOKIE, token, max_age=auth.COOKIE_AGE, path=f"{BASE_PATH}/",
                         secure=True, httponly=True, samesite="strict")
 
 
@@ -83,8 +83,10 @@ def api_logout(request: Request):
     return response
 
 
+# the app asks this on every start: renew the cookie, so someone who keeps using the app is never signed out
 @router.get("/api/auth/me")
-def api_me(user: CurrentUser):
+def api_me(user: CurrentUser, request: Request, response: Response):
+    set_session_cookie(response, request.cookies[SESSION_COOKIE])
     return me_out(user)
 
 

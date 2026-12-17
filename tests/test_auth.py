@@ -68,7 +68,7 @@ def test_sign_in_sets_a_locked_down_cookie(anon, owner_secret):
     assert response.status_code == 200
     assert response.json() == {"username": OWNER, "is_admin": True, "totp_enabled": True, "main_currency": "USD"}
     cookie = response.headers["set-cookie"]
-    for flag in ["__Host-session=", "HttpOnly", "Secure", "SameSite=strict", "Path=/", "Max-Age=604800"]:
+    for flag in ["__Host-session=", "HttpOnly", "Secure", "SameSite=strict", "Path=/", f"Max-Age={auth.COOKIE_AGE}"]:
         assert flag.lower() in cookie.lower(), flag
     assert "domain=" not in cookie.lower()                       # __Host- cookies must not name a domain
     assert anon.get("/api/auth/me").json()["username"] == OWNER
@@ -146,10 +146,13 @@ def test_idle_and_absolute_expiry(client):
     assert client.get("/api/auth/me").status_code == 401
 
 
-def test_absolute_expiry(client):
-    with database.get_conn() as conn:
-        conn.execute("UPDATE sessions SET created_at = ?", (int(time.time()) - auth.SESSION_MAX - 1,))
-    assert client.get("/api/auth/me").status_code == 401
+def test_no_absolute_expiry_and_cookie_renewed(client):
+    with database.get_conn() as conn:  # signed in a year ago, used yesterday: still signed in
+        conn.execute("UPDATE sessions SET created_at = ?, last_seen = ?", (int(time.time()) - 365 * 86400,
+                                                                          int(time.time()) - 86400))
+    r = client.get("/api/auth/me")
+    assert r.status_code == 200
+    assert f"Max-Age={auth.COOKIE_AGE}" in r.headers["set-cookie"] and "HttpOnly" in r.headers["set-cookie"]
 
 
 def test_sign_out_everywhere(client, owner_secret):

@@ -84,7 +84,7 @@ export default function Settings({ me, onChange, onSignedOut }: {
           <button className="btn" onClick={() => signOut(false)}><Icon name="logout" size={16} /> Sign out</button>
           <button className="btn danger-btn" onClick={() => signOut(true)}>Sign out on all devices</button>
           <p className="muted small" style={{ margin: 0 }}>
-            Sessions end after a day without use, and after a week at most.
+            You stay signed in on this device until you sign out, or after 90 days without opening the app.
           </p>
         </section>
         <section className="card span-7">

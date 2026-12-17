@@ -129,8 +129,8 @@ def create_user(conn, username: str, password: str, *, is_admin: bool = False, t
 
 
 # ---------- sessions: a random token in a cookie; the database keeps only its SHA-256 ----------
-SESSION_IDLE = 24 * 3600        # signed out after a day without using the app
-SESSION_MAX = 7 * 24 * 3600     # and after a week no matter what
+SESSION_IDLE = 90 * 24 * 3600   # signed out after 90 days without using the app (owner: "don't sign me out")
+COOKIE_AGE = 400 * 24 * 3600    # the browser keeps the cookie this long (browsers' own cap); renewed on every app start
 
 
 def _token_hash(token: str) -> str:
@@ -156,7 +156,7 @@ def session_user(conn, token: str | None):
     if row is None:
         return None
     now = int(time.time())
-    if now - row["last_seen"] > SESSION_IDLE or now - row["created_at"] > SESSION_MAX:
+    if now - row["last_seen"] > SESSION_IDLE:
         conn.execute("DELETE FROM sessions WHERE token_hash = ?", (key,))
         conn.commit()
         return None

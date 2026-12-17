@@ -179,3 +179,7 @@ system username path once; scrub with a history rewrite + force push only if the
   `end`), carried, trend, alerts (pace by day of the cycle) and rollover all use cycles. Dashboard asks the server for
   the current month (no `?month=`) and shows "Dec 16 – Jan 15". Offline queue compares dates with start/end.
   134 tests (`test_cycles.py`). Owner to do: tick "Salary" on the Dec 16 SALARY income and on the SALARY repeating item.
+- **2026-12-17 (Linux):** marked the owner's Dec 16 SALARY income and the SALARY repeating item as salary on the live
+  DB (backup `backups/before-salary-mark-2026-12-17.db` first). Owner asked not to be signed out: sessions now end
+  only after 90 days unused (was 1 day idle / 1 week max), no absolute limit; the cookie lasts 400 days and is renewed
+  by `/api/auth/me` on every app start. Admin changes still need a fresh 2FA code. 134 tests.
