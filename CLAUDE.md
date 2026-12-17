@@ -26,6 +26,10 @@ Changed 2026-11-28: **finishing fast is the goal; learning is no longer a goal.*
   AdminUser, headers, compression), `models.py` (Pydantic), `common.py` (money in minor units, months, ownership checks),
   `web.py` (serves frontend/dist), `routers/` (expenses, incomes, categories, budgets, goals, recurring, reports, currency,
   login, users). Tests import `from app import db as database` (a local `db` variable is common in tests).
+- `app/connector.py`: read-only Claude connector (MCP, `mcp` 2.x `MCPServer`) at `POST /mcp` for the admin's own data.
+  Auth = `Authorization: Bearer <key>` (key made on Settings with a fresh 2FA code, only its hash stored in
+  `connector_keys`), not the cookie; exempt from the Origin check (no cookie involved). Tools reuse the router
+  functions with the key owner's user row. Started in `main.py`'s lifespan (tests: `with client:`).
 - `auth.py`: password hashing (scrypt), TOTP 2FA, sessions, lockout, audit log. `manage.py`: account CLI.
 - `rates.py`: live USD->IQD rate (Frankfurter/CBI, fallback open.er-api.com; cached 1 h in `exchange_rate`), `convert`.
   Currencies: every expense/income has `currency` (USD|IQD) and `iqd_per_usd` = the rate on the day it was saved

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { api, authApi, CURRENCIES, rateLabel, usersApi, type Currency, type Me, type User } from '../api.ts'
+import { api, authApi, connectorApi, CURRENCIES, rateLabel, usersApi, type Currency, type Me, type User } from '../api.ts'
 import { Icon, Loading, Segmented, useToast } from '../components/ui.tsx'
 import { forget, usePending } from '../outbox.ts'
 import { useLoad } from '../useLoad.ts'
@@ -18,6 +18,8 @@ const EVENT_LABELS: Record<string, string> = {
   '2fa_enabled': 'Two-factor sign-in turned on',
   '2fa_disabled': 'Two-factor sign-in turned off',
   '2fa_disable_failed': 'Failed attempt to turn off two-factor',
+  connector_key_created: 'New Claude connector key',
+  connector_key_revoked: 'Claude connector key revoked',
 }
 
 const eventLabel = (event: string) => {
@@ -119,6 +121,12 @@ export default function Settings({ me, onChange, onSignedOut }: {
             </div>
           )}
         </section>
+        {me.is_admin && (
+          <section className="card" style={{ gridColumn: '1 / -1' }}>
+            <div className="card-head"><h2>Claude connector</h2></div>
+            <Connector onChange={activity.reload} />
+          </section>
+        )}
         {me.is_admin && (
           <section className="card" style={{ gridColumn: '1 / -1' }}>
             <div className="card-head"><h2>People</h2></div>
@@ -390,6 +398,60 @@ function People({ onChange }: { onChange: () => void }) {
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+// Lets the Claude app read (never change) the admin's own finances, to talk about them with Claude.
+function Connector({ onChange }: { onChange: () => void }) {
+  const status = useLoad(connectorApi.status)
+  const toast = useToast()
+  const [key, setKey] = useState<string>()
+  const [error, setError] = useState<string>()
+  const url = `${location.origin}${import.meta.env.BASE_URL.replace(/\/$/, '')}${status.data?.path ?? '/mcp'}`
+
+  async function run(action: () => Promise<void>, done: string) {
+    setError(undefined)
+    try {
+      await action()
+      toast(done)
+      status.reload()
+      onChange()
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+  const newKey = () => {
+    if (status.data?.key && !confirm('Make a new key? The old one stops working at once.')) return
+    run(async () => setKey((await connectorApi.newKey()).key), 'New connector key made')
+  }
+  const revoke = () => {
+    if (confirm('Revoke the key? Claude can no longer read your finances until you make a new one.')) {
+      run(async () => { setKey(undefined); await connectorApi.revoke() }, 'Connector key revoked')
+    }
+  }
+
+  if (!status.data) return <Loading />
+  const k = status.data.key
+  return (
+    <div className="stack">
+      <p className="muted small" style={{ margin: 0 }}>
+        In the Claude app: Settings → Connectors → Add custom connector. Server URL <code>{url}</code>, and under
+        request headers <code>Authorization: Bearer &lt;key&gt;</code>. Claude can only read your own data, never change it.
+      </p>
+      {key && (
+        <p className="card" style={{ margin: 0, wordBreak: 'break-all' }}>
+          Your key (shown only now, copy it): <code>{key}</code>
+        </p>
+      )}
+      <p className="small" style={{ margin: 0 }}>
+        {k ? `Key made ${new Date(k.created_at * 1000).toLocaleString()} · ${k.last_used ? `last used ${new Date(k.last_used * 1000).toLocaleString()}` : 'not used yet'}` : 'No key yet.'}
+      </p>
+      {error && <p role="alert" className="error small">{error}</p>}
+      <div className="row">
+        <button className="btn btn-primary" onClick={newKey}>{k ? 'Make a new key' : 'Make a key'}</button>
+        {k && <button className="btn danger-btn" onClick={revoke}>Revoke</button>}
+      </div>
     </div>
   )
 }

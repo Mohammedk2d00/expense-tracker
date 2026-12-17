@@ -153,3 +153,11 @@ system username path once; scrub with a history rewrite + force push only if the
   toast. Category names + name/currency kept for an offline cold start; all wiped on sign-out (warns if unsent).
   Offline entries get the exchange rate of the day they sync. `e2e/offline.spec.ts` added; steps checked in the
   Playwright MCP browser (local Playwright still lacks libnss3). 123 tests.
+- **2026-12-17 (Linux):** "CFO" via the owner's Claude subscription (no API key; a subscription may not power the
+  app itself, so it's a claude.ai custom connector). `app/connector.py`: read-only MCP server at `POST /mcp`
+  (`mcp` 2.3.0 added to requirements), 8 tools (monthly report, trend, alerts, budgets + plan, goals + repeating,
+  settings, expenses, incomes) reusing the router functions. Bearer key made on Settings (admin only, fresh 2FA code),
+  hash in `connector_keys` (migration 64), revocable, last-used shown, created/revoked in the activity log.
+  /mcp: no-store, not gzipped, exempt from the Origin check (no cookie). Memory = a Claude Project + Claude's own
+  memory. 126 tests. Settings card not seen in a browser (Playwright MCP browser missing on this server).
+  Owner to do: claude.ai Settings > Privacy: training off; add the connector (URL + Bearer header); make a "CFO" Project.

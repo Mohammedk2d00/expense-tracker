@@ -186,6 +186,14 @@ MIGRATIONS = [
     # 62-63: monthly plan. The income a person expects each month, typed in; NULL = use their repeating income items.
     "ALTER TABLE users ADD COLUMN expected_income_minor INTEGER",
     "ALTER TABLE users ADD COLUMN expected_income_currency TEXT CHECK (expected_income_currency IN ('USD', 'IQD'))",
+    # 64: the key the Claude app's connector uses to read one person's data (read-only, /mcp). Only its hash is kept.
+    """
+    CREATE TABLE connector_keys(
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    key_hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    last_used INTEGER)
+    """,
 ]
 
 # in a function so tests can run the migrations again on a fresh test database.

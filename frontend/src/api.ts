@@ -249,6 +249,14 @@ export const usersApi = {
   remove: (id: number) => withConfirm(() => request<void>('DELETE', `/users/${id}`)),
 }
 
+// the admin's key for the Claude app's read-only connector at /mcp (the key itself is only ever shown once)
+export type ConnectorStatus = { path: string; key: { created_at: number; last_used: number | null } | null }
+export const connectorApi = {
+  status: () => request<ConnectorStatus>('GET', '/connector'),
+  newKey: () => withConfirm(() => request<{ key: string }>('POST', '/connector')),
+  revoke: () => request<void>('DELETE', '/connector'),
+}
+
 // One shape for both expenses and income, so lists and forms are written once.
 export type Entry = {
   kind: 'expense' | 'income'

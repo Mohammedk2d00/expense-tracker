@@ -73,14 +73,15 @@ async def security_middleware(request: Request, call_next):
     # refuse oversized bodies up front (the reverse proxy used to do this; now the app does it itself)
     if int(request.headers.get("content-length") or 0) > MAX_BODY:
         return JSONResponse({"detail": "Request too large"}, status_code=413)
-    if request.method not in ("GET", "HEAD", "OPTIONS"):
+    # /mcp is exempt: it never uses the cookie (its key comes in a header), so a forged cross-site request gains nothing
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path != "/mcp":
         origin = request.headers.get("origin")
         host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
         if origin and urlsplit(origin).hostname != urlsplit(f"//{host}").hostname:
             return JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)
     response = await call_next(request)
     response.headers.update(SECURITY_HEADERS)
-    if request.url.path.startswith("/api/"):
+    if request.url.path.startswith("/api/") or request.url.path == "/mcp":
         response.headers["Cache-Control"] = "no-store"  # money data never sits in a browser or proxy cache
     return response
 
@@ -104,5 +105,5 @@ class CompressPagesOnly:
         self.gzip = GZipMiddleware(app, minimum_size=1000)
 
     async def __call__(self, scope, receive, send):
-        api = scope["type"] == "http" and scope["path"].startswith("/api/")
+        api = scope["type"] == "http" and (scope["path"].startswith("/api/") or scope["path"] == "/mcp")
         await (self.app if api else self.gzip)(scope, receive, send)
